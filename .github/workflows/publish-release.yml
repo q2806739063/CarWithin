@@ -1,0 +1,92 @@
+name: Publish IPA to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release 标签（需已存在）'
+        required: true
+        default: v1.0-qj-hong150
+      publish:
+        description: '是否真正上传并更新 Release'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch accessory identity from upstream release
+        env:
+          UPSTREAM_IPA_URL: https://github.com/xmz28/CarWithin/releases/download/v1.0.7/CarWithin-1.0.7-unsigned.ipa
+        run: |
+          set -e
+          mkdir -p App/BundledIdentity
+          curl -fsSL --retry 3 --retry-delay 3 -o /tmp/upstream.ipa "$UPSTREAM_IPA_URL"
+          python3 - <<'PY'
+          import zipfile
+          names = ('certificate.p7b', 'leaf.cer', 'private.x963')
+          with zipfile.ZipFile('/tmp/upstream.ipa') as z:
+              entries = {n.rsplit('/', 1)[-1]: n for n in z.namelist() if n.rsplit('/', 1)[-1] in names}
+              missing = [n for n in names if n not in entries]
+              if missing:
+                  raise SystemExit(f'missing identity files in upstream IPA: {missing}')
+              for name in names:
+                  with open(f'App/BundledIdentity/{name}', 'wb') as out:
+                      out.write(z.read(entries[name]))
+          print('identity files staged')
+          PY
+
+      - name: Generate Xcode project
+        env:
+          TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
+        run: python3 Tools/generate_project.py
+
+      - name: Build unsigned arm64 Release
+        run: |
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build/source
+
+      - name: Package IPA
+        run: |
+          set -e
+          APP="$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -1)"
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-QJ-Hong150.ipa Payload
+          ls -lh CarWithin-QJ-Hong150.ipa
+          shasum -a 256 CarWithin-QJ-Hong150.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-QJ-Hong150-unsigned
+          path: CarWithin-QJ-Hong150.ipa
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          # 替换同名旧附件
+          gh release upload "$TAG" CarWithin-QJ-Hong150.ipa --clobber
+          # 更新标题与说明
+          gh release edit "$TAG" \
+            --title "CarWithin 鸿150 定制版（双通道心跳）" \
+            --notes-file RELEASE-NOTES.md
+          echo "--- release assets ---"
+          gh release view "$TAG" --json tagName,name,assets --jq '{tag: .tagName, name: .name, assets: [.assets[] | {name: .name, size: .size}]}'
