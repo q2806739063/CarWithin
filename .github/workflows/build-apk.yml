@@ -34,7 +34,9 @@ jobs:
         working-directory: android
         run: |
           java -version
-          ./gradlew --version
+          # The wrapper script is checked out without the executable bit on some platforms,
+          # so it is invoked through the shell instead of relying on its mode bits.
+          sh gradlew --version
 
       # The Gradle wrapper downloads its own distribution, but the Android SDK has to be
       # installed explicitly. Only the components the module actually needs are pulled.
@@ -51,7 +53,7 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+        run: sh gradlew --no-daemon --stacktrace assembleRelease
 
       - name: Locate APK
         id: apk

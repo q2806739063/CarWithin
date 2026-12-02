@@ -45,7 +45,7 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+        run: sh gradlew --no-daemon --stacktrace assembleRelease
 
       - name: Collect APK
         id: apk

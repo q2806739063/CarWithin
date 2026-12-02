@@ -50,9 +50,13 @@ CarWithin 在同一台 iPhone 上启动、显示和触控本机 CarPlay。你可
 
 ### Android
 
-[下载 Android 1.0.0 APK](https://github.com/xmz28/CarWithin/releases/tag/android-v1.0.0) · [安装与仪表兼容说明](android/README.md)
+[下载 Android APK](https://github.com/q2806739063/CarWithin-QJ-Hong150/releases/tag/v1.0-qj-hong150) · [安装与仪表兼容说明](android/README.md)
 
-安卓版通过手机的 CarLife 车联组件投屏，支持范围见安卓说明。首发版已在 OPPO Car+ 和九号 KZ110 五寸仪表上验证。
+本分支的安卓版与 iOS 版同时构建，APK 作为同一个 Release 的附件提供。下载后在手机上允许「安装未知来源应用」即可，最低 Android 8.0。
+
+安卓版新增**钱江鸿150 7 寸（实验）**档位，并同样启用**双通道保活**：仪表的 CAR_CTRL / CAR_DATA 任一通道空闲数秒后固件会主动 reset TCP，CarWithin 每 2 秒在两条通道上各发一次 `0x70000000` 空帧，并在断线后自动重连（连续 3 分钟无法恢复才停止）。
+
+安卓版首发版已在 OPPO Car+ 和九号 KZ110 五寸仪表上验证；钱江鸿150 档位为移植实现，尚未经过实车验证。
 
 ## 1.0.7 更新
 
@@ -203,6 +207,8 @@ iPhone 加入仪表热点，在「当前输出」选择「钱江 → 钱江鸿15
 该仪表使用亿连（EasyConn / Carbit）PXC 方案，型号 `modelid=38501`，仪表自报 `channel=38501`、`sdkVersion=0.9.20.2`，画面 800×480。操作顺序：iPhone 加入仪表热点 → 仪表停在投屏二维码页 → 强制退出「钱江智行」→ 在 CarWithin 启动本机 CarPlay。
 
 已在单台实车确认出画。原版 CarWithin 在该仪表上会因未应答 `0x00010040` 而在 20 秒后报「仪表未完成媒体协商」，本分支补齐应答后正常出画。固件看门狗导致的周期性断开由双通道保活与自动重连缓解，但不同固件版本仍需实测。
+
+**安卓版操作顺序**：手机在系统「设置 → WLAN」加入仪表热点 `QJ-xxxxxx`（密码见仪表投屏二维码）→ 仪表停在「手机互联」二维码页 → 强制退出「钱江智行」→ CarWithin「当前输出」选「钱江鸿150 7 寸（实验）」→ 点「查找 EasyConn 仪表」→ 回到首页「启动本机 CarLife」。安卓版通过 mDNS（`_EasyConn._tcp.`）发现仪表，未收到应答时改用网关地址。
 
 ### 蚂蚁 ANT BMS 电池卡片
 
