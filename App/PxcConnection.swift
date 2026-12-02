@@ -522,7 +522,7 @@ final class PxcConnection: @unchecked Sendable {
                            repeating: Double(heartbeatIntervalSeconds))
             timer.setEventHandler { [weak self] in
                 guard let self else { return }
-                self.sendProactiveBeats()
+                try? self.sendProactiveBeats()
             }
             heartbeatTimer = timer
             timer.resume()
@@ -532,13 +532,13 @@ final class PxcConnection: @unchecked Sendable {
         _ = channel
     }
 
-    private func sendProactiveBeats() {
+    private func sendProactiveBeats() throws {
         condition.lock()
         guard !closed, failure == nil else { condition.unlock(); return }
         let ctrl = controlChannel
         let data = p2cChannel
         condition.unlock()
-        let frame = TailingProtocol.control(Command.heartbeat, payload: Data())
+        let frame = try TailingProtocol.control(Command.heartbeat, payload: Data())
         for socket in [ctrl, data] {
             guard let socket else { continue }
             do {
