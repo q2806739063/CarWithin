@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +61,10 @@ jobs:
 
       - name: Build release APK
         working-directory: android
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set +e
           sh gradlew --no-daemon --stacktrace assembleRelease > /tmp/gradle-build.log 2>&1
@@ -71,18 +76,27 @@ jobs:
             tail -150 /tmp/gradle-build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          # Keep the log as an artifact so a failure can be inspected without the
-          # repository-admin-only log archive endpoint.
-          cp /tmp/gradle-build.log ../gradle-build.log || true
+          if [ $status -ne 0 ]; then
+            # Open an issue with the compiler errors. Issues are readable through the public
+            # API, unlike the log archive and artifact endpoints.
+            {
+              echo "Gradle build failed for \`$GITHUB_SHA\`."
+              echo
+              echo '```'
+              grep -E "(^e: |error:|FAILURE:|What went wrong|Could not|error:)" /tmp/gradle-build.log | head -40
+              echo '```'
+              echo
+              echo "Full log: run $RUN_ID"
+            } > /tmp/issue-body.md
+            gh issue create --repo "$REPO" \
+              --title "Android build failed ($RUN_ID)" \
+              --body-file /tmp/issue-body.md \
+              --label build-failure 2>/dev/null \
+              || gh issue create --repo "$REPO" \
+                   --title "Android build failed ($RUN_ID)" \
+                   --body-file /tmp/issue-body.md || echo "could not create the issue"
+          fi
           exit $status
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-build-log
-          path: gradle-build.log
-          if-no-files-found: warn
 
       - name: Locate APK
         id: apk
