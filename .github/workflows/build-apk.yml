@@ -31,9 +31,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Show toolchain versions
+        working-directory: android
         run: |
           java -version
-          ./android/gradlew --version
+          ./gradlew --version
 
       # The Gradle wrapper downloads its own distribution, but the Android SDK has to be
       # installed explicitly. Only the components the module actually needs are pulled.
