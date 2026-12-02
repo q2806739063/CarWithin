@@ -24,6 +24,12 @@ final class TailingConnection implements AutoCloseable {
     private String phoneId;
     private boolean videoPrefixSent;
     private volatile Socket reverseControl;
+    /** 10922 上收到 0x00010000 的连接（CAR_CTRL 主控制通道）。 */
+    private volatile Socket controlChannel;
+    /** 10922 上收到 0x00020000 的连接（CAR_DATA）。 */
+    private volatile Socket dataChannel;
+    /** 部分仪表固件在 10922 通道空闲数秒后会主动 reset TCP，因此定期发送 0x70000000 空帧保活。 */
+    private volatile java.util.concurrent.ScheduledFuture<?> heartbeatTask;
     private boolean zeeho(){return profile.transport()==StreamProfile.Transport.ZEEHO_TCP;}
     private String brand(){return zeeho()?"极核":"台铃";}
     private volatile boolean closed;
@@ -118,6 +124,13 @@ final class TailingConnection implements AutoCloseable {
                     default:throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
                 }
                 if(reply)sendControl(s,cmd+1,response);
+                if(cmd==0x10000) {
+                    // CAR_CTRL 主控制通道登记为保活目标。
+                    controlChannel=s;startProactiveHeartbeat();
+                } else if(cmd==0x20000) {
+                    // CAR_DATA 同样登记为保活目标；只有极核把它当作反向控制通道使用。
+                    dataChannel=s;startProactiveHeartbeat();
+                }
                 if(cmd==0x20000 && zeeho()) {
                     reverseControl=s;
                     sendControl(s,0x20590,"{\"control\":1}");
@@ -138,6 +151,32 @@ final class TailingConnection implements AutoCloseable {
                 }
             }
         }catch(Exception e){fail(e);}
+    }
+    /**
+     * 启动双通道主动保活。
+     *
+     * <p>部分仪表固件在 CAR_CTRL / CAR_DATA 任一通道空闲数秒后会主动 reset TCP。
+     * 参照 iOS 端 PxcConnection 的做法，每隔 2 秒在已登记的两条 10922 连接上各发一次
+     * 0x70000000 空帧。只建立了其中一条连接的仪表就只会收到一条通道的保活帧。
+     */
+    private void startProactiveHeartbeat() {
+        synchronized (this) {
+            if (heartbeatTask!=null || closed) return;
+            heartbeatTask=threads.scheduleAtFixedRate(()->{
+                try { sendProactiveBeats(); } catch (Exception ignored) { }
+            },2,2,TimeUnit.SECONDS);
+        }
+        listener.log(brand()+" 双通道保活已开启（每 2 秒，CAR_CTRL/CAR_DATA）");
+    }
+    private void sendProactiveBeats() {
+        if (closed || failure!=null) return;
+        Socket ctrl=controlChannel,data=dataChannel;
+        java.util.Set<Socket> visited=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Socket socket : new Socket[]{ctrl,data}) {
+            if (socket==null || !visited.add(socket)) continue;
+            try { sendControl(socket,0x70000000,null); }
+            catch (IOException e) { if (!closed) listener.log(brand()+" 主动心跳发送失败："+e.getMessage()); }
+        }
     }
     private void zeehoKeepalive(Socket s) {
         try {
@@ -245,5 +284,13 @@ final class TailingConnection implements AutoCloseable {
     }
     private void check()throws IOException {if(failure!=null)throw failure;if(closed)throw new IOException("台铃会话已停止");}
     private void fail(Exception e){if(!closed){failure=e instanceof IOException?(IOException)e:new IOException(e);close();}}
-    @Override public void close(){closed=true;for(Closeable c:resources)try{c.close();}catch(IOException ignored){}threads.shutdownNow();}
+    @Override public void close(){
+        closed=true;
+        java.util.concurrent.ScheduledFuture<?> task;
+        synchronized(this){task=heartbeatTask;heartbeatTask=null;}
+        if(task!=null)task.cancel(false);
+        controlChannel=null;dataChannel=null;
+        for(Closeable c:resources)try{c.close();}catch(IOException ignored){}
+        threads.shutdownNow();
+    }
 }

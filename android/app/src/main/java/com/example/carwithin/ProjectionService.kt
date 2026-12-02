@@ -52,6 +52,8 @@ class ProjectionService : Service() {
     private var previewSurface: Surface? = null
     private lateinit var p2p: P2pController
     private var route: P2pController.Route? = null
+    private var easyConnEndpoint: EasyConnDiscovery.Endpoint? = null
+    private var easyConnOutput: EasyConnInstrumentOutput? = null
     private var source: CarLifeSession? = null
     private var output: InstrumentOutput? = null
     private var foreground = false
@@ -118,7 +120,64 @@ class ProjectionService : Service() {
             .onFailure { record("设备缺少完整名称或地址") }
     }
 
-    internal fun disconnect() = p2p.disconnect()
+    /**
+     * Discovers an EasyConn instrument on the current Wi-Fi network.
+     *
+     * EasyConn instruments are the Wi-Fi access point, so the phone joins their hotspot first and
+     * then resolves the `_EasyConn._tcp.` service. When mDNS does not answer, the gateway
+     * address is used, which is where EasyConn instruments place themselves.
+     */
+    internal fun connectEasyConn() {
+        if (state.value.connecting) return
+        mutableState.update { it.copy(connecting = true, connection = "正在查找 EasyConn 仪表…") }
+        record("EasyConn 查找中 · 本机地址 " + EasyConnDiscovery.localAddresses(this).joinToString(", ").ifEmpty { "未知" })
+        receiver.execute {
+            val local = EasyConnDiscovery.localAddress(this@ProjectionService)
+            if (local == null) {
+                main.post {
+                    mutableState.update { it.copy(connecting = false, connection = "未取得本机 Wi-Fi 地址，请先加入仪表热点") }
+                    record("未取得本机 Wi-Fi 地址，请先在系统设置加入仪表热点")
+                }
+                return@execute
+            }
+            val endpoint = EasyConnDiscovery.find(this@ProjectionService, null, 4000)
+            val address = endpoint?.address
+                ?: EasyConnDiscovery.gatewayAddress(this@ProjectionService)
+            if (address == null) {
+                main.post {
+                    mutableState.update { it.copy(connecting = false, connection = "未找到 EasyConn 仪表，请确认已加入仪表热点") }
+                    record("未找到 EasyConn 仪表，请确认已加入仪表热点且仪表停在投屏页")
+                }
+                return@execute
+            }
+            val resolved = EasyConnDiscovery.Endpoint(
+                address, endpoint?.port ?: 10930, endpoint?.packageName ?: "", local)
+            if (endpoint != null) {
+                record("EasyConn mDNS：" + address.getHostAddress() + ":" + resolved.port() + "，" + resolved.packageName())
+            } else {
+                record("EasyConn 未发现 mDNS，改用网关地址 " + address.getHostAddress())
+            }
+            main.post { onEasyConnReady(resolved) }
+        }
+    }
+
+    private fun onEasyConnReady(endpoint: EasyConnDiscovery.Endpoint) {
+        easyConnEndpoint = endpoint
+        mutableState.update { it.copy(
+            connected = true,
+            connecting = false,
+            connection = "已连接 EasyConn 仪表 " + endpoint.address().getHostAddress(),
+        ) }
+        settings.edit().putString("easyconn_address", endpoint.address().getHostAddress()).apply()
+        if (autoOutput) startOutput(false)
+    }
+
+    internal fun disconnect() {
+        easyConnEndpoint = null
+        easyConnOutput?.stop()
+        easyConnOutput = null
+        p2p.disconnect()
+    }
 
     internal fun selectFps(fps: Int) {
         if (source != null || output != null || fps !in listOf(20, 25, 30)) return
@@ -150,11 +209,21 @@ class ProjectionService : Service() {
     }
 
     private fun prepareInstrument(canReconnect: Boolean) {
+        val model = state.value.model
+        if (model.usesEasyConnHotspot) {
+            if (easyConnEndpoint != null) {
+                startOutput(false)
+                return
+            }
+            mutableState.update { it.copy(output = "正在查找 EasyConn 仪表") }
+            record("CarLife 自动输出 · 正在查找 EasyConn 仪表")
+            if (canReconnect && !state.value.connecting) connectEasyConn()
+            return
+        }
         if (route != null) {
             startOutput(false)
             return
         }
-        val model = state.value.model
         val key = model.name
         val name = settings.getString("target_name_" + key, null)
         val mac = settings.getString("target_mac_" + key, null)
@@ -191,12 +260,16 @@ class ProjectionService : Service() {
     }
 
     internal fun startOutput(testPattern: Boolean) {
+        val settings = state.value
+        val model = settings.model
+        if (model.usesEasyConnHotspot) {
+            startEasyConnOutput(testPattern)
+            return
+        }
         val target = route ?: return
         if ((!testPattern && source == null) || output != null) return
         keepRunning()
         lateinit var session: InstrumentOutput
-        val settings = state.value
-        val model = settings.model
         val profile = if (model == InstrumentModel.NINEBOT_FIVE) {
             StreamProfile(model.profile.width(), model.profile.height(), settings.fps,
                 model.profile.bitrate(), 0, StreamProfile.Scale.FIT)
@@ -233,12 +306,70 @@ class ProjectionService : Service() {
         sender.execute { session.run() }
     }
 
+    /**
+     * Starts the EasyConn output path.
+     *
+     * The instrument is the Wi-Fi access point, so the endpoint is discovered over mDNS rather
+     * than negotiated through the P2P controller. The session reconnects on its own when the
+     * instrument resets the TCP connection.
+     */
+    private fun startEasyConnOutput(testPattern: Boolean) {
+        val endpoint = easyConnEndpoint
+        if (endpoint == null) {
+            connectEasyConn()
+            return
+        }
+        if ((!testPattern && source == null) || easyConnOutput != null) return
+        keepRunning()
+        val model = state.value.model
+        lateinit var session: EasyConnInstrumentOutput
+        session = EasyConnInstrumentOutput(
+            this, endpoint, model.profile, if (testPattern) null else preview,
+            onStatus = { status ->
+                main.post {
+                    if (easyConnOutput === session) mutableState.update { it.copy(output = status) }
+                }
+            },
+            onLog = { message ->
+                main.post {
+                    if (easyConnOutput === session) record(message)
+                }
+            },
+            onFinished = { message ->
+                main.post {
+                    if (easyConnOutput === session) {
+                        easyConnOutput = null
+                        mutableState.update { it.copy(outputRunning = false, output = message) }
+                        releaseForegroundIfIdle()
+                    }
+                }
+            },
+        )
+        easyConnOutput = session
+        if (!testPattern) source?.enableInstrument(true)
+        mutableState.update { it.copy(
+            outputRunning = true,
+            testPattern = testPattern,
+            output = if (testPattern) "正在发送动态测试图" else "等待 CarLife 画面",
+        ) }
+        session.start()
+    }
+
     internal fun pauseOutput() {
         autoOutput = false
         stopOutput()
     }
 
     private fun stopOutput(message: String = "投屏已停止") {
+        val easy = easyConnOutput
+        if (easy != null) {
+            easyConnOutput = null
+            easy.stop()
+            source?.enableInstrument(false)
+            mutableState.update { it.copy(outputRunning = false, testPattern = false, output = message) }
+            releaseForegroundIfIdle()
+            return
+        }
         val session = output ?: return
         output = null
         session.stop()
@@ -303,6 +434,8 @@ class ProjectionService : Service() {
     override fun onDestroy() {
         output?.stop()
         output = null
+        easyConnOutput?.stop()
+        easyConnOutput = null
         val session = source
         source = null
         session?.close()

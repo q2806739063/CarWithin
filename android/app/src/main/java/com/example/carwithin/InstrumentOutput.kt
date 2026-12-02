@@ -12,14 +12,22 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     NINEBOT_SEVEN("九号 7 寸（实验）", StreamProfile.sevenInch()),
     TAILING("台铃 4.3 寸", StreamProfile.tailing43()),
     ZEEHO("极核 6.2 寸", StreamProfile.zeeho62()),
+    QJ_HONG150("钱江鸿150 7 寸（实验）", StreamProfile.qjHong150()),
     NINEBOT_JPEG("九号 4.3 寸（实验）", StreamProfile.jpeg43());
 
     fun matches(name: String?) = when (this) {
         NINEBOT_SEVEN -> name?.matches(Regex("DIRECT-[A-Za-z0-9]{8}")) == true
         TAILING -> DeviceCatalog.tailingCandidate(name)
         ZEEHO -> DeviceCatalog.zeehoCandidate(name)
+        QJ_HONG150 -> DeviceCatalog.easyConnCandidate(name)
         else -> DeviceCatalog.ninebotCandidate(name)
     }
+
+    /**
+     * EasyConn instruments are Wi-Fi access points: the phone joins the instrument hotspot
+     * instead of establishing a Wi-Fi Direct peer connection.
+     */
+    val usesEasyConnHotspot: Boolean get() = this == QJ_HONG150
 }
 
 /** The decoder owns its input bitmap. Copy once only for an active instrument output. */
@@ -105,4 +113,41 @@ internal class InstrumentOutput(
         const val HEIGHT = 480
         const val FPS = 20
     }
+}
+
+/**
+ * EasyConn output for instruments that act as the Wi-Fi access point, such as the QJ Hong150.
+ *
+ * Unlike the Wi-Fi Direct transports the phone joins the instrument hotspot itself, so the
+ * endpoint is discovered over mDNS instead of negotiated through the P2P controller.
+ */
+internal class EasyConnInstrumentOutput(
+    context: Context,
+    endpoint: EasyConnDiscovery.Endpoint,
+    profile: StreamProfile,
+    preview: VideoPreview?,
+    onStatus: (String) -> Unit,
+    onLog: (String) -> Unit,
+    onFinished: (String) -> Unit,
+) {
+    private val session = EasyConnOutput(
+        context,
+        endpoint,
+        profile,
+        preview?.source(profile) ?: { canvas, paint, frame ->
+            canvas.save()
+            canvas.scale(profile.width() / 848f, profile.height() / 480f)
+            TestPattern.draw(canvas, paint, frame, profile.fps())
+            canvas.restore()
+            true
+        },
+        object : EasyConnOutput.Listener {
+            override fun status(message: String) = onStatus(message)
+            override fun log(message: String) = onLog(message)
+            override fun finished(message: String) = onFinished(message)
+        },
+    )
+
+    fun start() = session.start()
+    fun stop() = session.stop()
 }

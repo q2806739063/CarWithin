@@ -3,18 +3,38 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Optional publisher signing. When keystore.properties is present the release build is signed
+// with that private key; otherwise the build falls back to the Android debug key so that the
+// published APK stays installable.
+val releaseKeystoreProperties = java.util.Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseKeystore = releaseKeystoreProperties.containsKey("storeFile")
+
 android {
     namespace = "com.example.carwithin"
     compileSdk {
         version = release(37)
     }
 
+    if (hasReleaseKeystore) {
+        signingConfigs {
+            create("releaseKeystore") {
+                storeFile = rootProject.file(releaseKeystoreProperties.getProperty("storeFile"))
+                storePassword = releaseKeystoreProperties.getProperty("storePassword")
+                keyAlias = releaseKeystoreProperties.getProperty("keyAlias")
+                keyPassword = releaseKeystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.xmz28.carwithin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -24,6 +44,12 @@ android {
             optimization {
                 enable = false
             }
+            // A release build must always be installable. When no publisher keystore is
+            // configured the Android debug key is used, which keeps the APK installable and
+            // upgradeable across builds. Publishers can drop their own keystore.properties
+            // next to the module to sign with a private key instead.
+            signingConfig = signingConfigs.findByName("releaseKeystore")
+                ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

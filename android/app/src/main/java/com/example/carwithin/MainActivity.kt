@@ -516,14 +516,23 @@ class MainActivity : ComponentActivity() {
             Setting(Icons.Outlined.CheckCircle, Blue, state.connection)
             if (!state.connected && !state.connecting) {
                 Rule()
-                Setting(Icons.Outlined.Search, Blue, "扫描仪表", onClick = ::scan)
-                state.peers.filter { state.model.matches(it.deviceName) }
-                    .sortedBy { it.deviceName.orEmpty() }.forEach { device ->
-                        Rule()
-                        Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo, device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) {
-                            service.connect(device)
+                if (state.model.usesEasyConnHotspot) {
+                    Setting(Icons.Outlined.Search, Blue, "查找 EasyConn 仪表", onClick = { service?.connectEasyConn() })
+                    Text("请先在系统「设置 → WLAN」加入仪表热点 QJ-xxxxxx（密码见仪表投屏二维码），" +
+                        "并让仪表停在「手机互联」页面。CarWithin 会在当前 Wi-Fi 下查找仪表并自动重连。",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Setting(Icons.Outlined.Search, Blue, "扫描仪表", onClick = ::scan)
+                    state.peers.filter { state.model.matches(it.deviceName) }
+                        .sortedBy { it.deviceName.orEmpty() }.forEach { device ->
+                            Rule()
+                            Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo, device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) {
+                                service.connect(device)
+                            }
                         }
-                    }
+                }
             }
             if (state.connected || state.connecting) {
                 Rule()

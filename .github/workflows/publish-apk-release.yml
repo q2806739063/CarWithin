@@ -1,0 +1,96 @@
+name: Publish Android APK to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release 标签（需已存在）'
+        required: true
+        default: v1.0-qj-hong150
+      publish:
+        description: '是否真正上传并更新 Release'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Build and publish the Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-37
+            build-tools;37.0.0
+            platform-tools
+
+      - name: Accept SDK licences
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Collect APK
+        id: apk
+        run: |
+          set -e
+          APK="$(find android/app/build/outputs/apk/release -name '*.apk' -type f | head -1)"
+          test -n "$APK"
+          cp "$APK" CarWithin-Android.apk
+          ls -lh CarWithin-Android.apk
+          sha256sum CarWithin-Android.apk | tee apk.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-Android-APK
+          path: CarWithin-Android.apk
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          # Replace an asset with the same name.
+          gh release upload "$TAG" CarWithin-Android.apk --clobber
+          # Append the APK note to the existing release description instead of replacing it,
+          # so the iOS release notes stay intact.
+          {
+            echo
+            echo "---"
+            echo
+            echo "## Android 版（APK）"
+            echo
+            echo "同一份仓库同时提供 iOS（IPA）与 Android（APK）构建。Android 版包含钱江鸿150 的 EasyConn 档位与双通道保活修复。"
+            echo
+            echo '```'
+            cat apk.sha256
+            echo '```'
+            echo
+            echo "安装方式：下载 APK 后在手机上允许「安装未知来源应用」，最低 Android 8.0。"
+          } > android-notes.md
+          gh release view "$TAG" --json body --jq '.body' > existing-notes.md
+          cat existing-notes.md android-notes.md > merged-notes.md
+          gh release edit "$TAG" --notes-file merged-notes.md
+          echo "--- release assets ---"
+          gh release view "$TAG" --json tagName,name,assets --jq '{tag: .tagName, name: .name, assets: [.assets[] | {name: .name, size: .size}]}'
