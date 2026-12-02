@@ -60,7 +60,20 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        run: sh gradlew --no-daemon --stacktrace assembleRelease
+        run: |
+          set +e
+          sh gradlew --no-daemon --stacktrace assembleRelease > /tmp/gradle-build.log 2>&1
+          status=$?
+          cat /tmp/gradle-build.log
+          # Publish the compiler output to the job summary so failures can be read
+          # without downloading the full log archive.
+          {
+            echo "### Gradle build output"
+            echo '```'
+            tail -150 /tmp/gradle-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
       - name: Locate APK
         id: apk
