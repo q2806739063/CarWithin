@@ -1,0 +1,47 @@
+name: Build CarWithin QJ Hong150 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Generate Xcode project
+        env:
+          TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
+        run: python3 Tools/generate_project.py
+
+      - name: Build unsigned arm64 Release
+        run: |
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build/source
+
+      - name: Package IPA
+        run: |
+          set -e
+          APP="$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -1)"
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-QJ-Hong150.ipa Payload
+          ls -lh CarWithin-QJ-Hong150.ipa
+          shasum -a 256 CarWithin-QJ-Hong150.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-QJ-Hong150-unsigned
+          path: CarWithin-QJ-Hong150.ipa
+          if-no-files-found: error
