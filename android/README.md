@@ -51,7 +51,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手�
 
 ## 从源码构建
 
-用 Android Studio 打开本目录。需要 JDK 21 和 Android SDK 37。首次构建由 Gradle Wrapper 下载对应版本和依赖。
+用 Android Studio 打开本目录。需要 JDK 21 和 Android SDK 36。首次构建由 Gradle Wrapper 下载对应版本和依赖。
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
@@ -79,7 +79,7 @@ keyPassword=...
 - `build-apk.yml`：拉取代码并执行 `assembleRelease`，把 APK 作为构件上传。
 - `publish-apk-release.yml`：构建 APK 并上传到指定 Release 作为附件。
 
-两者都在 `ubuntu-latest` 上运行，使用 JDK 21 与 Android SDK 37。
+两者都在 `ubuntu-latest` 上运行，使用 JDK 21 与 Android SDK 36。
 
 Android 的「关于 → 检查更新」从仓库 Latest 读取 update.json。独立发布且不标记 Latest 的 Android 包请从 Releases 手动下载。
 

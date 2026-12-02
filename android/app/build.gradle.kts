@@ -15,7 +15,8 @@ val hasReleaseKeystore = releaseKeystoreProperties.containsKey("storeFile")
 android {
     namespace = "com.example.carwithin"
     compileSdk {
-        version = release(37)
+        // Android SDK Platform 37 is not published yet; 36 is the newest available platform.
+        version = release(36)
     }
 
     if (hasReleaseKeystore) {

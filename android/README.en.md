@@ -28,7 +28,7 @@ Settings offers 20, 25, and 30 FPS for local CarLife and the Ninebot 5-inch prof
 
 ## Build from source
 
-Open this directory in Android Studio with JDK 21 and Android SDK 37. On the first build, the Gradle Wrapper downloads its configured Gradle version and dependencies.
+Open this directory in Android Studio with JDK 21 and Android SDK 36. On the first build, the Gradle Wrapper downloads its configured Gradle version and dependencies.
 
 ```sh
 ./gradlew testDebugUnitTest lintDebug assembleDebug
