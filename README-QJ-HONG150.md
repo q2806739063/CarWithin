@@ -11,6 +11,7 @@
   - 偶数未命名命令回 `cmd+1`
   - 记录 P2C 通道并在媒体配置后补发 `0x000201D0 SWITCH_FRONT`
 - 实车证据：10930 探测收到 `0x70000011 {"status":true}`；仪表反连 10922；自报 `channel=38501`、`sdkVersion=0.9.20.2`、RSA 身份被接受；原版因未回 `0x10041` 在 20 秒后超时「仪表未完成媒体协商」。
+- 通用稳定性修复：所有 EasyConn/PXC 仪表档位现在都会在 CAR_CTRL / CAR_DATA 两条 10922 连接上每 2 秒主动发送 `0x70000000` 保活帧，并在 TCP reset 后自动重连；各车型原有的 P2C/SWITCH_FRONT 与握手应答逻辑保持不变。详见 `README-GITHUB-BUILD.md`。
 
 ## 使用方法
 
@@ -22,7 +23,7 @@
 
 ## 编译说明
 
-本仓库**不包含 IPA，也不包含 MFi 配件认证身份**。源码可在 macOS + Xcode 下按上游 `SOURCE-BUILD.md` 编译：
+本地 macOS + Xcode 编译可按上游 `SOURCE-BUILD.md`；本仓库的实际一键构建方式以 `README-GITHUB-BUILD.md` 为准。仓库内含有从官方 1.0.7 IPA 提取、仅供本人测试使用的 MFi 身份文件，请勿公开分发。手工编译命令：
 
 ```sh
 python3 Tools/generate_project.py

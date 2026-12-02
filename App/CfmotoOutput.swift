@@ -220,13 +220,8 @@ final class CfmotoOutput {
                         }
                     } catch {
                         if active {
-                            // NS150LA 与钱江鸿150 需要在仪表固件 reset TCP 后自动重连；
-                            // 其他 EasyConn 车型保持原有「失败即停」行为。
-                            let autoReconnect = profile.pxcVariant == .ns150la || profile.pxcVariant == .qjHong150
-                            if profile.discoversEasyConn && !autoReconnect {
-                                onLog("\(profile.label)输出失败：\(error.localizedDescription)")
-                                break
-                            }
+                            // 所有 PXC/EasyConn 仪表在 TCP reset 后都自动重连；连续 3 分钟
+                            // 无法恢复才停止，避免部分固件看门狗造成的「断一次就彻底停投」。
                             let now = ProcessInfo.processInfo.systemUptime
                             if disconnectedSince == nil { disconnectedSince = now }
                             clearConnection(conn)

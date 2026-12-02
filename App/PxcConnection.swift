@@ -75,8 +75,11 @@ final class PxcConnection: @unchecked Sendable {
     private var p2cChannel: TailingSocket?
     /// 10922 上收到 0x00010000 的那条连接（CAR_CTRL 主控制通道）。
     private var controlChannel: TailingSocket?
+    /// 10922 上收到 0x00020000 的连接（CAR_DATA）。与仅用于 SWITCH_FRONT 的 P2C 引用分开，
+    /// 这样所有 EasyConn/PXC 车型都能登记保活目标，同时不改变各自原有的控制面行为。
+    private var heartbeatDataChannel: TailingSocket?
     /// 部分仪表固件需要 CAR_CTRL / CAR_DATA 两条通道都定期收到 0x70000000，
-    /// 否则空闲数秒后主动断开 TCP。仅对 qjHong150 变体启用。
+    /// 否则空闲数秒后主动断开 TCP。所有 EasyConn/PXC 会话默认启用。
     private var heartbeatTimer: DispatchSourceTimer?
     private var heartbeatQueue = DispatchQueue(label: "CarWithin.PxcHeartbeat", qos: .utility)
     private let heartbeatIntervalSeconds: Int = 2
@@ -349,6 +352,7 @@ final class PxcConnection: @unchecked Sendable {
             condition.lock()
             if p2cChannel === socket { p2cChannel = nil }
             if controlChannel === socket { controlChannel = nil }
+            if heartbeatDataChannel === socket { heartbeatDataChannel = nil }
             condition.unlock()
             fail(error)
         }
@@ -361,23 +365,25 @@ final class PxcConnection: @unchecked Sendable {
         case Command.channelControl:
             try reply(socket, request.command, payload: Data())
             if variant == .ns150la { log("\(dashboard) 主控制通道握手 0x00010000 → 0x00010001") }
-            if variant == .qjHong150 {
-                condition.lock()
-                controlChannel = socket
-                condition.unlock()
-                startProactiveHeartbeat("CAR_CTRL")
-            }
+            condition.lock()
+            controlChannel = socket
+            condition.unlock()
+            startProactiveHeartbeat("CAR_CTRL")
         case Command.channelData:
             try reply(socket, request.command, payload: Data())
+            // 所有 PXC 车型都登记 CAR_DATA 作为主动保活目标；只有需要 SWITCH_FRONT
+            // 的变体继续把它当作 P2C 推送通道，避免改变已验证车型的控制面行为。
+            condition.lock()
+            heartbeatDataChannel = socket
+            condition.unlock()
+            startProactiveHeartbeat("CAR_DATA")
             guard variant == .ns125la || variant == .qjHong150 else { break }
-            // 收到 0x00020000 的这条 10922 连接就是 P2C 主动推送通道。
             condition.lock()
             p2cChannel = socket
             let pending = pendingSwitchFront
             pendingSwitchFront = false
             condition.unlock()
             log("\(dashboard) P2C 通道就绪（0x00020000）")
-            if variant == .qjHong150 { startProactiveHeartbeat("CAR_DATA") }
             if pending { try sendSwitchFront(socket) }
         case Command.clientInfo:
             try clientInfo(socket, request)
@@ -510,10 +516,9 @@ final class PxcConnection: @unchecked Sendable {
     }
 
     /// 部分仪表固件在 CAR_CTRL / CAR_DATA 任一通道空闲数秒后会主动 reset TCP。
-    /// 参照 ridedaemon-lib 的做法，每隔 2 秒在两条 10922 连接上各发一次 0x70000000 空帧。
-    /// 只对 qjHong150 开启，其他已验证车型保持原样。
+    /// 参照 ridedaemon-lib 的做法，每隔 2 秒在已登记的两条 10922 连接上各发一次 0x70000000 空帧。
+    /// 对所有 EasyConn/PXC 会话启用；未建立 CAR_DATA 的仪表只会在 CAR_CTRL 上收到保活帧。
     private func startProactiveHeartbeat(_ channel: String) {
-        guard variant == .qjHong150 else { return }
         condition.lock()
         let alreadyRunning = heartbeatTimer != nil
         if !alreadyRunning {
@@ -536,11 +541,12 @@ final class PxcConnection: @unchecked Sendable {
         condition.lock()
         guard !closed, failure == nil else { condition.unlock(); return }
         let ctrl = controlChannel
-        let data = p2cChannel
+        let data = heartbeatDataChannel
         condition.unlock()
         let frame = try TailingProtocol.control(Command.heartbeat, payload: Data())
-        for socket in [ctrl, data] {
-            guard let socket else { continue }
+        var visited = Set<ObjectIdentifier>()
+        for socket in [ctrl, data].compactMap({ $0 }) {
+            guard visited.insert(ObjectIdentifier(socket)).inserted else { continue }
             do {
                 try socket.write(frame)
             } catch {
@@ -716,6 +722,7 @@ final class PxcConnection: @unchecked Sendable {
         closed = true
         p2cChannel = nil
         controlChannel = nil
+        heartbeatDataChannel = nil
         heartbeatTimer?.cancel()
         heartbeatTimer = nil
         pendingSwitchFront = false
