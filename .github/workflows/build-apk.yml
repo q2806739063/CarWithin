@@ -60,6 +60,9 @@ jobs:
 
       - name: Build release APK
         working-directory: android
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           set +e
           sh gradlew --no-daemon --stacktrace assembleRelease > /tmp/gradle-build.log 2>&1
@@ -73,6 +76,20 @@ jobs:
             tail -150 /tmp/gradle-build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ $status -ne 0 ]; then
+            # Mirror the compiler errors into a commit status so the message can be read
+            # through the public API without repository admin rights.
+            grep -E "(^e: |error:|FAILURE:|What went wrong)" /tmp/gradle-build.log | head -30 \
+              > /tmp/status-message.txt || true
+            gh api "repos/$REPO/statuses/$GITHUB_SHA" \
+              --method POST \
+              --field state=failure \
+              --field context=android-apk \
+              --field description="$(head -c 130 /tmp/status-message.txt | tr '\n' ' ')" \
+              --silent || echo "could not publish the status"
+            echo "### Android build failed" >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/status-message.txt >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $status
 
       - name: Locate APK
