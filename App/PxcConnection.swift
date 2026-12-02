@@ -73,6 +73,13 @@ final class PxcConnection: @unchecked Sendable {
     private var video: TailingSocket?
     /// 10922 上收到 0x00020000 的那条连接（P2C 主动推送通道）。
     private var p2cChannel: TailingSocket?
+    /// 10922 上收到 0x00010000 的那条连接（CAR_CTRL 主控制通道）。
+    private var controlChannel: TailingSocket?
+    /// 部分仪表固件需要 CAR_CTRL / CAR_DATA 两条通道都定期收到 0x70000000，
+    /// 否则空闲数秒后主动断开 TCP。仅对 qjHong150 变体启用。
+    private var heartbeatTimer: DispatchSourceTimer?
+    private var heartbeatQueue = DispatchQueue(label: "CarWithin.PxcHeartbeat", qos: .utility)
+    private let heartbeatIntervalSeconds: Int = 2
     private var pendingSwitchFront = false
     private var configured = false
     private var mediaStarted = false
@@ -341,6 +348,7 @@ final class PxcConnection: @unchecked Sendable {
             if !isClosed { log("\(dashboard) TCP\(port) 链路中断：\(error.localizedDescription)") }
             condition.lock()
             if p2cChannel === socket { p2cChannel = nil }
+            if controlChannel === socket { controlChannel = nil }
             condition.unlock()
             fail(error)
         }
@@ -353,6 +361,12 @@ final class PxcConnection: @unchecked Sendable {
         case Command.channelControl:
             try reply(socket, request.command, payload: Data())
             if variant == .ns150la { log("\(dashboard) 主控制通道握手 0x00010000 → 0x00010001") }
+            if variant == .qjHong150 {
+                condition.lock()
+                controlChannel = socket
+                condition.unlock()
+                startProactiveHeartbeat("CAR_CTRL")
+            }
         case Command.channelData:
             try reply(socket, request.command, payload: Data())
             guard variant == .ns125la || variant == .qjHong150 else { break }
@@ -363,6 +377,7 @@ final class PxcConnection: @unchecked Sendable {
             pendingSwitchFront = false
             condition.unlock()
             log("\(dashboard) P2C 通道就绪（0x00020000）")
+            if variant == .qjHong150 { startProactiveHeartbeat("CAR_DATA") }
             if pending { try sendSwitchFront(socket) }
         case Command.clientInfo:
             try clientInfo(socket, request)
@@ -492,6 +507,46 @@ final class PxcConnection: @unchecked Sendable {
 
     private func reply(_ socket: TailingSocket, _ command: UInt32, payload: Data) throws {
         try socket.write(TailingProtocol.control(command &+ 1, payload: payload))
+    }
+
+    /// 部分仪表固件在 CAR_CTRL / CAR_DATA 任一通道空闲数秒后会主动 reset TCP。
+    /// 参照 ridedaemon-lib 的做法，每隔 2 秒在两条 10922 连接上各发一次 0x70000000 空帧。
+    /// 只对 qjHong150 开启，其他已验证车型保持原样。
+    private func startProactiveHeartbeat(_ channel: String) {
+        guard variant == .qjHong150 else { return }
+        condition.lock()
+        let alreadyRunning = heartbeatTimer != nil
+        if !alreadyRunning {
+            let timer = DispatchSource.makeTimerSource(queue: heartbeatQueue)
+            timer.schedule(deadline: .now() + Double(heartbeatIntervalSeconds),
+                           repeating: Double(heartbeatIntervalSeconds))
+            timer.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.sendProactiveBeats()
+            }
+            heartbeatTimer = timer
+            timer.resume()
+        }
+        condition.unlock()
+        if !alreadyRunning { log("\(dashboard) 双通道保活已开启（每 \(heartbeatIntervalSeconds) 秒，CAR_CTRL/CAR_DATA）") }
+        _ = channel
+    }
+
+    private func sendProactiveBeats() {
+        condition.lock()
+        guard !closed, failure == nil else { condition.unlock(); return }
+        let ctrl = controlChannel
+        let data = p2cChannel
+        condition.unlock()
+        let frame = TailingProtocol.control(Command.heartbeat, payload: Data())
+        for socket in [ctrl, data] {
+            guard let socket else { continue }
+            do {
+                try socket.write(frame)
+            } catch {
+                if !isClosed { log("\(dashboard) 主动心跳发送失败：\(error.localizedDescription)") }
+            }
+        }
     }
 
     private static func timePayload(now: Date = Date(), timeZone: TimeZone = .current) throws -> Data {
@@ -660,6 +715,9 @@ final class PxcConnection: @unchecked Sendable {
         if closed { condition.unlock(); return }
         closed = true
         p2cChannel = nil
+        controlChannel = nil
+        heartbeatTimer?.cancel()
+        heartbeatTimer = nil
         pendingSwitchFront = false
         let sockets = resources
         resources.removeAll()

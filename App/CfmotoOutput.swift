@@ -220,7 +220,10 @@ final class CfmotoOutput {
                         }
                     } catch {
                         if active {
-                            if profile.discoversEasyConn && profile.pxcVariant != .ns150la {
+                            // NS150LA 与钱江鸿150 需要在仪表固件 reset TCP 后自动重连；
+                            // 其他 EasyConn 车型保持原有「失败即停」行为。
+                            let autoReconnect = profile.pxcVariant == .ns150la || profile.pxcVariant == .qjHong150
+                            if profile.discoversEasyConn && !autoReconnect {
                                 onLog("\(profile.label)输出失败：\(error.localizedDescription)")
                                 break
                             }
