@@ -14,9 +14,7 @@ IdentityImport/
 *.pem
 *.key
 *.x963
-!App/BundledIdentity/certificate.p7b
-!App/BundledIdentity/leaf.cer
-!App/BundledIdentity/private.x963
+!App/BundledIdentity/README.md
 *.mobileprovision
 *.provisionprofile
 # Build output and caches

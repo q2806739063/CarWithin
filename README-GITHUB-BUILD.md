@@ -1,60 +1,89 @@
-# 用 GitHub Actions 编译 CarWithin 鸿150 定制版
+# 用 GitHub Actions 编译 CarWithin 定制版
 
-这个仓库在作者 CarWithin 1.0.7 基础上加了钱江鸿150 7 寸仪表适配，并在 GitHub Actions 上自动编译出未签名 IPA。
+本仓库在作者 CarWithin **v1.0.7** 基础上加了钱江鸿150 7 寸仪表适配与全系 PXC 仪表的连接稳定性修复，并配置了 GitHub Actions 在 macOS runner 上自动编译出未签名 IPA。
 
-## 已包含的内容
+改动内容见 [README-QJ-HONG150.md](README-QJ-HONG150.md)。
 
-- `App/BundledIdentity/` 下的三个 MFi 身份文件（从官方 1.0.7 IPA 提取，用于本机 CarPlay 认证）
-- 钱江鸿150 适配补丁（`MotorcycleProfile` / `PxcConnection` / `ReceiverViewController`，菜单里是「钱江鸿150 7 寸（实验）」）
-- `.github/workflows/build-ipa.yml`：macOS 编译 + 打包 IPA 工作流
+## 仓库里有什么
+
+- **钱江鸿150 适配补丁**：`MotorcycleProfile` / `PxcConnection` / `ReceiverViewController`，菜单里是「钱江鸿150 7 寸（实验）」
+- **双通道心跳与自动重连修复**：`PxcConnection` / `CfmotoOutput`
+- **`.github/workflows/build-ipa.yml`**：macOS 编译 + 打包 IPA 的工作流
+- **不含配件认证身份文件**：构建时从上游公开安装包提取，见下文
 
 ## 如何编译出 IPA
 
-1. 在 GitHub 网页新建一个空仓库（建议 private，避免公开分发身份文件），不要勾选初始化 README。
-2. 在本目录执行（把地址换成你自己的仓库）：
+### 方式一：GitHub Actions（推荐，无需 Mac）
 
-   ```sh
-   git init
-   git add .
-   git commit -m "CarWithin QJ Hong150 build"
-   git remote add origin https://github.com/<你的账号>/<仓库名>.git
-   git push -u origin main
-   ```
+1. 把本仓库 fork 到你自己的账号，或直接使用本仓库。
+2. 到 **Actions** 页签，手动点 **Run workflow**（或向 `main` 推送触发）。
+3. 等 `Build CarWithin QJ Hong150 IPA` 跑完，通常 1–3 分钟。
+4. 在本次运行的 **Artifacts** 里下载 `CarWithin-QJ-Hong150-unsigned`，解压得到 `CarWithin-QJ-Hong150.ipa`。
 
-3. 到仓库的 **Actions** 页，等 `Build CarWithin QJ Hong150 IPA` 跑完（约 3–8 分钟）。
-4. 在本次运行的 **Artifacts** 里下载 `CarWithin-QJ-Hong150-unsigned`，解压得到 IPA。
-5. 用 Sideloadly 签名安装到 iPhone。Bundle ID 用 `com.hanlinzhou.SameDeviceCarPlayPoC`，和你现有版本保持一致即可覆盖安装。
+### 方式二：本地 macOS + Xcode
+
+```sh
+python3 Tools/generate_project.py
+xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+  -configuration Release -sdk iphoneos \
+  -arch arm64 \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  -derivedDataPath build/source
+```
+
+需要 `python3` 与 Xcode。装到真机还要在 Xcode 里配置自己的开发团队、Bundle ID 与签名。
+
+公开构建的 Bundle ID 必须是 `com.hanlinzhou.SameDeviceCarPlayPoC`，与官方包一致才能覆盖安装。
+
+## 配件认证身份从哪来
+
+本机 CarPlay 会话需要有效的配件认证身份（`certificate.p7b`、`leaf.cer`、`private.x963`）。这些文件**不在源码里，也不在 git 历史里**——上游 `SOURCE-BUILD.md` 明确要求它们不得提交到公开仓库。
+
+工作流的做法是：在构建时从上游已公开发布的 [CarWithin 1.0.7 安装包](https://github.com/xmz28/CarWithin/releases/download/v1.0.7/CarWithin-1.0.7-unsigned.ipa) 中提取这三个文件，临时放入 `App/BundledIdentity/`，随后打包进 App。这与上游文档描述的「内置文件可以从安装包提取」一致，因此构建产物能够正常启动本机 CarPlay 会话。
+
+本地编译时的准备方式见 [`App/BundledIdentity/README.md`](App/BundledIdentity/README.md)。
+
+## 安装
+
+1. 用 Sideloadly 等侧载工具签名安装 IPA。**沿用与现有版本相同的 Apple ID 和 Bundle ID**，否则无法覆盖安装。
+2. 首次启动后，到 iPhone「设置 → 隐私与安全性 → 本地网络」允许 CarWithin。
+   - 覆盖安装或重新签名后，这个权限常被重置
+   - 若列表里没有 CarWithin，删除重装并接受首次弹窗
+   - 漏掉这步会报 `Network.NWError -65555 NoAuth`，表现为「连不上」
+3. 免费 Apple ID 签发的包 7 天后过期，重新用同一个 IPA、同一个账号签一次即可。
 
 ## 使用
 
-- iPhone 加入仪表热点 `QJ-xxxxxx`（密码见仪表投屏二维码，实测为 `88888888`）
-- 仪表停在手机互联二维码页，退出钱江智行
-- CarWithin「当前输出」选「钱江鸿150 7 寸（实验）」，仪表 IP 留空走网关 `192.168.2.1`
+### 钱江鸿150 7 寸
+
+- iPhone 加入仪表热点（名称与密码见仪表投屏二维码）
+- 仪表停在投屏二维码 / 手机互联页面
+- 强制退出「钱江智行」App，避免占用投屏端口
+- CarWithin「当前输出」选「钱江 → 钱江鸿150 7 寸（实验）」
+- 「输出设置」里仪表 IP 留空，走网关（该车实测为 `192.168.2.1`）
 - 启动本机 CarPlay
 
-## 通用双通道心跳与自动重连（第三版）
+### 其他 EasyConn/PXC 车型
 
-参照 ridedaemon-lib 的做法，把原先只给 `qjHong150` 的保活能力扩展到**所有 EasyConn / PXC 仪表档位**：
+双通道心跳与自动重连对所有 PXC/EasyConn 档位生效，直接选择对应车型的预设即可，无需额外设置。
 
-- 10922 上收到 `0x10000` 的 CAR_CTRL、收到 `0x20000` 的 CAR_DATA 都登记为主动保活目标
-- 每 2 秒在已登记的连接上各发一次 `0x70000000` 空帧（与 MOTO-HUB 的 `PxcHeartbeat` 一致）
-- 同一 socket 被多条逻辑通道引用时自动去重；断开或会话结束时取消定时器并清空引用
-- 所有 PXC/EasyConn 输出 TCP reset 后自动重连，连续 3 分钟无法恢复才停止
-- P2C 的 `0x201D0 SWITCH_FRONT` 仍只给原本需要它的 NS125LA / 钱江鸿150 变体，其他车型的控制面行为不变
-- 非 EasyConn/PXC 输出（浏览器、AirPlay、CarLife、Yunmo、ThinkerRide、首驱、Erya 等）不使用 `PxcConnection`，不受本次修改影响
+## 排查
 
-日志中会出现：
+| 现象 | 原因与处理 |
+| --- | --- |
+| `Network.NWError -65555 NoAuth` | iOS 本地网络权限未授予，开启「设置 → 隐私与安全性 → 本地网络 → CarWithin」 |
+| 停在「仪表未完成媒体协商」 | 选错了预设档位；钱江鸿150 必须用「钱江鸿150 7 寸（实验）」 |
+| 出画后周期性断开 | 旧版本无心跳修复。日志出现「双通道保活已开启」即为新版本；固件看门狗行为无法 100% 保证消除，但会自动重连恢复 |
+| 探测无应答 | 仪表当时没停在投屏页，或仪表 IP 不正确。检查仪表页面状态后重试 |
 
-```text
-双通道保活已开启（每 2 秒，CAR_CTRL/CAR_DATA）
-```
+诊断日志从「设置 → 诊断与实验 → 日志 → 复制日志」导出，提交前请自行遮挡无关个人信息。
 
 ## 已知限制
 
-- 主动心跳针对固件看门狗，来自 MOTO-HUB 对同协议仪表的实测修复思路；不同车型固件是否完全兼容仍需实车验证。即使心跳未能阻止 reset，自动重连也会尝试恢复画面。
-- 源码编译出的 IPA 与官方包一样需要自行签名；免费 Apple ID 签发的包 7 天后过期，需重签。
-- 覆盖安装或换签名后，iOS 可能重置「本地网络」权限；若日志出现 `NWError -65555 NoAuth`，到「设置 → 隐私与安全性 → 本地网络」重新允许 CarWithin，必要时删除重装并接受权限弹窗。
-- MFi 身份文件仅供你自己在本人的车上编译测试使用，请勿公开分发。
+- 双通道心跳针对固件看门狗，来自 MOTO-HUB 对同协议仪表的实测修复思路；不同车型固件是否完全兼容仍需实车验证。即使心跳未能阻止 reset，自动重连也会尝试恢复画面。
+- 源码编译出的 IPA 与官方包一样需要自行签名。
+- 覆盖安装或换签名后，iOS 可能重置「本地网络」权限，需重新允许。
+- 自行车骑行中请勿操作手机；投影画面与操作都在手机上，注意安全。
 
 ## 许可
 

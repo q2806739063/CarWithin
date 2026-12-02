@@ -8,6 +8,38 @@ CarWithin 在同一台 iPhone 上启动、显示和触控本机 CarPlay。你可
 
 ![CarWithin 连接示意图：iPhone 本机显示，也可输出到浏览器、无线 CarLife、兼容仪表或实验性 AirPlay。](docs/images/carwithin-connections-zh.png)
 
+---
+
+## ⚠️ 这是社区分支，不是上游官方仓库
+
+本仓库基于 [xmz28/CarWithin](https://github.com/xmz28/CarWithin) **v1.0.7** 的源码，由使用者为解决自身车辆的仪表兼容问题而修改。
+
+- **上游官方仓库**：<https://github.com/xmz28/CarWithin>（请优先关注作者更新）
+- **本分支定位**：新增钱江鸿150 7 寸仪表适配 + 全系 EasyConn/PXC 仪表的连接稳定性修复
+- **许可**：沿用上游 AGPL-3.0-only，本分支改动同样以 AGPL-3.0-only 分发
+- **免责声明**：与 Apple、钱江及上游作者无官方关联；本分支的适配结论基于单台实车验证，其他固件不保证一致
+
+### 本分支相对上游 v1.0.7 的改动
+
+| 改动 | 涉及文件 | 说明 |
+| --- | --- | --- |
+| 新增钱江鸿150 7 寸预设 | `App/MotorcycleProfile.swift` | 新增 `qjHong150` Profile，菜单显示为「钱江鸿150 7 寸（实验）」，投屏窗口 800×480 |
+| 新增 PXC 协议变体 | `App/PxcConnection.swift` | 新增 `Variant.qjHong150`，补齐仪表要求的握手应答（原版因缺少这些应答在 20 秒后超时） |
+| 补齐缺失的协议应答 | `App/PxcConnection.swift` | `0x00010040 → 0x00010041`、`0x00010450` 时间同步、偶数未命名命令回 `cmd+1`、媒体配置后补发 `0x000201D0 SWITCH_FRONT` |
+| 双通道主动保活 | `App/PxcConnection.swift` | 所有 EasyConn/PXC 档位在 CAR_CTRL / CAR_DATA 两条 10922 连接上每 2 秒发送 `0x70000000` 心跳，避免固件看门狗超时断开 |
+| 断线自动重连 | `App/CfmotoOutput.swift` | 所有 PXC/EasyConn 档位在 TCP reset 后自动重连，连续 3 分钟无法恢复才停止 |
+| 菜单与品牌分组 | `App/ReceiverViewController.swift` | 新增「钱江」品牌分组与预设入口 |
+| 冒烟测试断言 | `Tools/MotorcycleProtocolSmoke.swift` | 同步新增 Profile 与变体的断言 |
+| 云端构建工作流 | `.github/workflows/build-ipa.yml` | macOS runner 自动编译并打包未签名 IPA |
+
+详细改动说明见 [README-QJ-HONG150.md](README-QJ-HONG150.md)，构建方式见 [README-GITHUB-BUILD.md](README-GITHUB-BUILD.md)。
+
+### 关于配件认证身份
+
+本仓库**不包含**配件认证身份文件（`certificate.p7b` / `leaf.cer` / `private.x963`），它们也不在 git 历史中。GitHub Actions 会在构建时从上游已公开发布的 1.0.7 安装包中提取并临时使用，与上游 `SOURCE-BUILD.md` 描述的做法一致。本地编译的身份准备方式见 [`App/BundledIdentity/README.md`](App/BundledIdentity/README.md)。
+
+---
+
 ## 下载与安装
 
 ### iPhone / iPad
@@ -163,6 +195,14 @@ iPhone 加入仪表 Wi-Fi，选择同名 Wi-Fi 预设，在「当前输出」选
 ### 春风 5 寸与 6.2 寸仪表
 
 iPhone 加入仪表 Wi-Fi，在「当前输出」选择对应春风尺寸，开启仪表投屏，再启动 CarPlay。仪表地址在「输出设置」填写；留空会尝试同网段 `.1`，它不一定是真实网关，连接失败时填写实际仪表 IP。春风使用独立 PXC 会话（TCP 10920/10921/10922，10930 探测），画面尺寸按仪表协商并对齐。声音和操作留在 iPhone 或其蓝牙设备。维护者暂无春风仪表，本版连接、出画和后台行为仍需对应设备实测。
+
+### 钱江鸿150 7 寸仪表（本分支新增）
+
+iPhone 加入仪表热点，在「当前输出」选择「钱江 → 钱江鸿150 7 寸（实验）」，仪表 IP 留空走网关，然后启动本机 CarPlay。声音与触控仍在 iPhone 完成。
+
+该仪表使用亿连（EasyConn / Carbit）PXC 方案，型号 `modelid=38501`，仪表自报 `channel=38501`、`sdkVersion=0.9.20.2`，画面 800×480。操作顺序：iPhone 加入仪表热点 → 仪表停在投屏二维码页 → 强制退出「钱江智行」→ 在 CarWithin 启动本机 CarPlay。
+
+已在单台实车确认出画。原版 CarWithin 在该仪表上会因未应答 `0x00010040` 而在 20 秒后报「仪表未完成媒体协商」，本分支补齐应答后正常出画。固件看门狗导致的周期性断开由双通道保活与自动重连缓解，但不同固件版本仍需实测。
 
 ### 蚂蚁 ANT BMS 电池卡片
 

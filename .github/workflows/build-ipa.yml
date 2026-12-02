@@ -14,6 +14,30 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      # 配件认证身份不随源码分发。构建时从上游已公开的 1.0.7 安装包中提取，
+      # 与上游 SOURCE-BUILD.md 描述的「从安装包提取」做法一致。
+      - name: Fetch accessory identity from upstream release
+        env:
+          UPSTREAM_IPA_URL: https://github.com/xmz28/CarWithin/releases/download/v1.0.7/CarWithin-1.0.7-unsigned.ipa
+        run: |
+          set -e
+          mkdir -p App/BundledIdentity
+          curl -fsSL --retry 3 --retry-delay 3 -o /tmp/upstream.ipa "$UPSTREAM_IPA_URL"
+          python3 - <<'PY'
+          import zipfile
+          names = ('certificate.p7b', 'leaf.cer', 'private.x963')
+          with zipfile.ZipFile('/tmp/upstream.ipa') as z:
+              entries = {n.rsplit('/', 1)[-1]: n for n in z.namelist() if n.rsplit('/', 1)[-1] in names}
+              missing = [n for n in names if n not in entries]
+              if missing:
+                  raise SystemExit(f'missing identity files in upstream IPA: {missing}')
+              for name in names:
+                  with open(f'App/BundledIdentity/{name}', 'wb') as out:
+                      out.write(z.read(entries[name]))
+          print('identity files staged:', ', '.join(names))
+          PY
+          ls -l App/BundledIdentity
+
       - name: Generate Xcode project
         env:
           TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
