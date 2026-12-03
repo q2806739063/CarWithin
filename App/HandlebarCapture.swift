@@ -22,11 +22,11 @@ final class HandlebarCapture {
     /// 否则失去 Now Playing，蓝牙键会改投给别的 App。可跨线程读取。
     private static let flagLock = NSLock()
     private static var _needsExclusiveAudio = false
-    static var needsExclusiveAudio: Bool {
+    nonisolated static var needsExclusiveAudio: Bool {
         flagLock.lock(); defer { flagLock.unlock() }
         return _needsExclusiveAudio
     }
-    private static func setNeedsExclusiveAudio(_ value: Bool) {
+    private nonisolated static func setNeedsExclusiveAudio(_ value: Bool) {
         flagLock.lock(); _needsExclusiveAudio = value; flagLock.unlock()
     }
 
