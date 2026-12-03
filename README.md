@@ -44,17 +44,21 @@ CarWithin 在同一台 iPhone 上启动、显示和触控本机 CarPlay。你可
 
 ### iPhone / iPad
 
-- [从 GitHub Releases 下载](https://github.com/xmz28/CarWithin/releases/latest)。当前版本为 **1.0.7（构建 19）**。
-- 下载 `CarWithin-1.0.7-unsigned.ipa`，用支持 IPA 的侧载工具按自己的签名方式签名并安装。按设备提示完成开发者信任或开启开发者模式。
-- 最低安装目标为 iOS/iPadOS 16.0，arm64；iOS 15 不支持安装。安装目标降低不等于所有旧系统均已实测，iOS 16.x 的本机 CarPlay、声音和后台行为仍需对应设备验证。实际可用性取决于设备、系统版本和签名方式。CarWithin 使用 iOS 私有接口，系统升级后可能需要重新验证。
+从**本仓库**的 GitHub Releases 下载（不是上游仓库）：
+
+- [最新版本 v1.2-handlebar-fix](https://github.com/q2806739063/CarWithin-QJ-Hong150/releases/tag/v1.2-handlebar-fix) — 修复手把按键开关不生效
+- [v1.1-handlebar](https://github.com/q2806739063/CarWithin-QJ-Hong150/releases/tag/v1.1-handlebar) — 新增手把按键控制投屏（实验）
+- [v1.0-qj-hong150](https://github.com/q2806739063/CarWithin-QJ-Hong150/releases/tag/v1.0-qj-hong150) — 钱江鸿150 适配 + 双通道保活（不含按键控制）
+
+每个 Release 附件里都有 `CarWithin-QJ-Hong150.ipa`。用支持 IPA 的侧载工具（如 Sideloadly）按自己的签名方式安装，沿用相同 Apple ID 与 Bundle ID 可覆盖升级。按设备提示完成开发者信任或开启开发者模式。
+
+最低安装目标为 iOS/iPadOS 16.0，arm64。安装后到 iPhone「设置 → 隐私与安全性 → 本地网络」允许 CarWithin，否则会报 `NWError -65555 NoAuth`。
+
+**手把按键控制（v1.1+，实验，默认关闭）的前提**：手把键走仪表蓝牙 AVRCP，必须让 iPhone 系统蓝牙连上仪表（形如 `QJ-037AD0`），且不能连 AirPods——iOS 同一时刻媒体键只给一个目标。详见对应 Release 说明。
 
 ### Android
 
-[下载 Android APK](https://github.com/q2806739063/CarWithin-QJ-Hong150/releases/tag/v1.0-qj-hong150) · [安装与仪表兼容说明](android/README.md)
-
-本分支的安卓版与 iOS 版同时构建，APK 作为同一个 Release 的附件提供。下载后在手机上允许「安装未知来源应用」即可，最低 Android 8.0。
-
-安卓版新增**钱江鸿150 7 寸（实验）**档位，并同样启用**双通道保活**：仪表的 CAR_CTRL / CAR_DATA 任一通道空闲数秒后固件会主动 reset TCP，CarWithin 每 2 秒在两条通道上各发一次 `0x70000000` 空帧，并在断线后自动重连（连续 3 分钟无法恢复才停止）。
+安卓版**已停止维护**，README 保留仅供参考。
 
 安卓版首发版已在 OPPO Car+ 和九号 KZ110 五寸仪表上验证；钱江鸿150 档位为移植实现，尚未经过实车验证。
 
