@@ -1809,8 +1809,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             guard saveSettings(config) else { return }
             if keepAliveSwitch.isOn { keepAlive.start() }
-            startHandlebarCapture()
             view.endEditing(true); running = true; modeControl.isEnabled = false; setEditing(false)
+            startHandlebarCapture()
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
             antBMS.setReceiving(true)
             receiverPicker.isEnabled = false; receiverBrowser.stop()
@@ -1846,9 +1846,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             // Activate while foregrounded, before the virtual CarPlay route is selected.
             // Waiting until willResignActive can fail to acquire an audio session on CarAudio.
             if keepAliveSwitch.isOn { keepAlive.start() }
-            startHandlebarCapture()
             view.endEditing(true)
             running = true; modeControl.isEnabled = false; setEditing(false)
+            startHandlebarCapture()
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
             antBMS.setReceiving(true)
             startButton.setTitle(CWL("停止 CarPlay"), for: .normal)
@@ -1886,9 +1886,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard saveSettings(config) else { return }
         sessionHasVehicleButton = CarPlayInfo.vehicleButtonSize(in: config) != nil
         if keepAliveSwitch.isOn { keepAlive.start() }
-        startHandlebarCapture()
         view.endEditing(true)
         running = true; modeControl.isEnabled = false; setEditing(false)
+        startHandlebarCapture()
         antBMS.recordingVehicleName = headUnitOutput.selectedTitle
         antBMS.setReceiving(true)
         startButton.setTitle(CWL("停止接收"), for: .normal)
