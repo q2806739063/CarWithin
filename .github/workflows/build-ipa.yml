@@ -8,6 +8,10 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    permissions:
+      contents: read
+      issues: write
+      statuses: write
     steps:
       - uses: actions/checkout@v4
 
@@ -57,13 +61,22 @@ jobs:
           status=$?
           tail -200 /tmp/ios-build.log
           if [ $status -ne 0 ]; then
-            grep -E "error:|fatal error:|** BUILD FAILED **|note:" /tmp/ios-build.log | head -40 > /tmp/ios-errors.txt || true
+            grep -E "error:|fatal error:|BUILD FAILED|note:" /tmp/ios-build.log | head -60 > /tmp/ios-errors.txt || true
             gh api "repos/$REPO/statuses/$GITHUB_SHA" \
               --method POST \
               --field state=failure \
               --field context=ios-ipa \
               --field description="$(head -c 130 /tmp/ios-errors.txt | tr '\n' ' ')" \
               --silent || echo "could not publish status"
+            {
+              echo "iOS IPA build failed for $GITHUB_SHA"
+              echo
+              echo '```'
+              cat /tmp/ios-errors.txt
+              echo '```'
+            } > /tmp/ios-issue.md
+            gh issue create --repo "$REPO" --title "iOS build failure $GITHUB_SHA" \
+              --body-file /tmp/ios-issue.md --label bug >/dev/null 2>&1 || echo "could not open issue"
           fi
           exit $status
 
