@@ -120,7 +120,7 @@ final class CarPlayAudio {
                 let needsDuplexCategory = microphone != nil || Self.hasSpeakerOverride
                 var options: AVAudioSession.CategoryOptions = needsDuplexCategory ? [.defaultToSpeaker] : []
                 // 手把按键捕获时保持非混音，避免丢掉 Now Playing。
-                if BackgroundKeepAlive.holdsAudioSession && !HandlebarCapture.needsExclusiveAudio { options.insert(.mixWithOthers) }
+                if BackgroundKeepAlive.holdsAudioSession && !HandlebarAudioFlag.shared.needsExclusiveAudio { options.insert(.mixWithOthers) }
                 let category: AVAudioSession.Category = needsDuplexCategory ? .playAndRecord : .playback
                 if session.category != category || session.mode != .default || session.categoryOptions != options {
                     try session.setCategory(category, mode: .default, options: options)
@@ -257,7 +257,7 @@ final class CarPlayAudio {
     private static func deactivateSessionIfIdle(releaseSpeakerOverride: Bool = false) {
         guard playingStreams == 0 else { return }
         let session = AVAudioSession.sharedInstance()
-        let keepAlive = BackgroundKeepAlive.holdsAudioSession && !HandlebarCapture.needsExclusiveAudio
+        let keepAlive = BackgroundKeepAlive.holdsAudioSession && !HandlebarAudioFlag.shared.needsExclusiveAudio
         if hasSpeakerOverride {
             // A CarPlay audio format change tears down the old RTP stream. Keep the
             // output route through that replacement so iOS does not renegotiate again.

@@ -14,20 +14,31 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 
+/// 跨线程共享的“需要独占音频焦点”标志。BackgroundKeepAlive / CarPlayAudio
+/// 在非隔离上下文中读取，因此不能放进 @MainActor 的类里。
+final class HandlebarAudioFlag {
+    static let shared = HandlebarAudioFlag()
+    private let lock = NSLock()
+    private var value = false
+    var needsExclusiveAudio: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+    func set(_ newValue: Bool) {
+        lock.lock(); value = newValue; lock.unlock()
+    }
+}
+
 @MainActor
 final class HandlebarCapture {
     static let shared = HandlebarCapture()
 
-    /// 全局标志：捕获开启时 BackgroundKeepAlive / CarPlayAudio 不得加 .mixWithOthers，
-    /// 否则失去 Now Playing，蓝牙键会改投给别的 App。可跨线程读取。
-    private static let flagLock = NSLock()
-    private static var _needsExclusiveAudio = false
+    /// 全局标志的便捷入口（非隔离）。
     nonisolated static var needsExclusiveAudio: Bool {
-        flagLock.lock(); defer { flagLock.unlock() }
-        return _needsExclusiveAudio
+        HandlebarAudioFlag.shared.needsExclusiveAudio
     }
     private nonisolated static func setNeedsExclusiveAudio(_ value: Bool) {
-        flagLock.lock(); _needsExclusiveAudio = value; flagLock.unlock()
+        HandlebarAudioFlag.shared.set(value)
     }
 
     private enum Kind: String {
