@@ -100,9 +100,15 @@ final class BackgroundKeepAlive {
             if reason == nil {
                 onLog?(CWL("后台保持准备：类别 {1}，模式 {2}，选项 {3}，路由 {4}", [String(describing: session.category.rawValue), String(describing: session.mode.rawValue), String(describing: session.categoryOptions.rawValue), String(describing: session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ","))]))
             }
+            // 手把按键捕获需要独占的 Now Playing 会话；此时不能加 .mixWithOthers，
+            // 否则蓝牙媒体键会被投给别的 App。
+            let captureNeedsExclusive = HandlebarCapture.needsExclusiveAudio
+            let options: AVAudioSession.CategoryOptions = captureNeedsExclusive ? [] : [.mixWithOthers]
             if session.category != .playback && session.category != .playAndRecord {
-                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            } else if session.category == .playback && !session.categoryOptions.contains(.mixWithOthers) {
+                try session.setCategory(.playback, mode: .default, options: options)
+            } else if session.category == .playback && captureNeedsExclusive && session.categoryOptions.contains(.mixWithOthers) {
+                try session.setCategory(.playback, mode: session.mode, options: [])
+            } else if session.category == .playback && !captureNeedsExclusive && !session.categoryOptions.contains(.mixWithOthers) {
                 // CarPlay playback may have selected this category without mixing. Silent
                 // keep-alive must not request exclusive audio focus from the source iPhone.
                 try session.setCategory(.playback, mode: session.mode,

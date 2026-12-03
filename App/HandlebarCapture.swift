@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 把摩托车手把的蓝牙 AVRCP 媒体键（◀ / ▶ / ★）映射到 CarPlay 投屏界面。
+//
+// 原理与开源项目 OpenCfMoto-ios 的 HandlebarRemote 一致：iOS 只把蓝牙媒体键
+// 投递给“正在播放”（Now Playing）的 App，而成为 Now Playing 需要一个非混音
+// 的 .playback 会话并且真的在播放。因此捕获开启时会播放一段几乎听不见的
+// 静音循环，并注册 MPRemoteCommandCenter。代价是 iPhone 上其它音乐 App 会被
+// 暂停——这是用户明确接受的取舍（“不控制音乐，只要控制投屏界面”）。
+//
+// 按键手势：◀ / ▶ 单击 = 旋钮上/下，★ 单击 = 确认；双击 ◀ / ▶ = 返回/主页，
+// 双击 ★ 被吞掉（避免误触）。
+
+import Foundation
+import AVFoundation
+import MediaPlayer
+
+@MainActor
+final class HandlebarCapture {
+    static let shared = HandlebarCapture()
+
+    /// 全局标志：捕获开启时 BackgroundKeepAlive / CarPlayAudio 不得加 .mixWithOthers，
+    /// 否则失去 Now Playing，蓝牙键会改投给别的 App。可跨线程读取。
+    private static let flagLock = NSLock()
+    private static var _needsExclusiveAudio = false
+    static var needsExclusiveAudio: Bool {
+        flagLock.lock(); defer { flagLock.unlock() }
+        return _needsExclusiveAudio
+    }
+    private static func setNeedsExclusiveAudio(_ value: Bool) {
+        flagLock.lock(); _needsExclusiveAudio = value; flagLock.unlock()
+    }
+
+    private enum Kind: String {
+        case select, forward, backward
+    }
+
+    private static let doubleTapWindow: TimeInterval = 0.35
+
+    private var commandTargets: [(MPRemoteCommand, Any)] = []
+    private var observers: [NSObjectProtocol] = []
+    private var player: AVAudioPlayer?
+    private var lastPress: (kind: Kind, at: TimeInterval)?
+
+    private(set) var isEnabled = false
+    private(set) var isClaimed = false
+
+    var onControl: ((CarPlayControl) -> Void)?
+    var onLog: ((String) -> Void)?
+
+    // MARK: - 生命周期
+
+    func enable() throws {
+        guard !isEnabled else { return }
+        isEnabled = true
+        Self.setNeedsExclusiveAudio(true)
+        registerCommands()
+        startObservers()
+        do {
+            try claim()
+        } catch {
+            disable()
+            throw error
+        }
+        onLog?(CWL("手把按键捕获已开启（◀ ▶ 移动，★ 确认）"))
+    }
+
+    func disable() {
+        guard isEnabled else { return }
+        isEnabled = false
+        Self.setNeedsExclusiveAudio(false)
+        unregisterCommands()
+        stopObservers()
+        player?.stop(); player = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        if isClaimed {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        isClaimed = false
+        lastPress = nil
+        onLog?(CWL("手把按键捕获已关闭"))
+    }
+
+    /// 音频中断结束后重新抢占；别人正在播放时不抢。
+    func reclaimIfPossible() {
+        guard isEnabled, !isClaimed else { return }
+        guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else {
+            onLog?(CWL("其它音频正在播放，暂不抢占手把按键"))
+            return
+        }
+        try? claim()
+    }
+
+    private func claim() throws {
+        let session = AVAudioSession.sharedInstance()
+        // 非混音：这是成为 Now Playing 的必要条件。
+        try session.setCategory(.playback, mode: .default, options: [])
+        try session.setActive(true)
+        let p: AVAudioPlayer
+        if let existing = player {
+            p = existing
+        } else {
+            p = try AVAudioPlayer(data: Self.silentWAV, fileTypeHint: AVFileType.wav.rawValue)
+            p.numberOfLoops = -1
+        }
+        p.volume = 0.01
+        p.prepareToPlay()
+        guard p.play() else { throw CaptureError.silentLoopFailed }
+        player = p
+        isClaimed = true
+        publishNowPlaying()
+        onLog?(CWL("已取得 Now Playing，手把按键已指向投屏界面"))
+    }
+
+    private enum CaptureError: LocalizedError {
+        case silentLoopFailed
+        var errorDescription: String? {
+            switch self {
+            case .silentLoopFailed: return CWL("系统拒绝播放静音循环")
+            }
+        }
+    }
+
+    private func publishNowPlaying() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: "CarWithin",
+            MPMediaItemPropertyArtist: CWL("手把控制：◀ ▶ 移动 · ★ 确认"),
+            MPMediaItemPropertyAlbumTitle: "CarWithin",
+            MPMediaItemPropertyPlaybackDuration: 3600,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: 0,
+            MPNowPlayingInfoPropertyPlaybackRate: 1,
+        ]
+    }
+
+    // MARK: - 媒体键注册
+
+    private func registerCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        func add(_ command: MPRemoteCommand, _ kind: Kind) {
+            command.isEnabled = true
+            let target = command.addTarget { _ in
+                Self.handle(kind)
+                return .success
+            }
+            commandTargets.append((command, target))
+        }
+        add(center.playCommand, .select)
+        add(center.pauseCommand, .select)
+        add(center.togglePlayPauseCommand, .select)
+        add(center.nextTrackCommand, .forward)
+        add(center.skipForwardCommand, .forward)
+        add(center.previousTrackCommand, .backward)
+        add(center.skipBackwardCommand, .backward)
+        center.changePlaybackPositionCommand.isEnabled = false
+        center.stopCommand.isEnabled = false
+        center.seekForwardCommand.isEnabled = false
+        center.seekBackwardCommand.isEnabled = false
+    }
+
+    private func unregisterCommands() {
+        for (command, target) in commandTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        commandTargets.removeAll()
+    }
+
+    nonisolated private static func handle(_ kind: Kind) {
+        Task { @MainActor in shared.pressed(kind) }
+    }
+
+    private func pressed(_ kind: Kind) {
+        guard isEnabled else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let double = lastPress?.kind == kind && now - (lastPress?.at ?? 0) < Self.doubleTapWindow
+        lastPress = (kind, now)
+
+        let control: CarPlayControl?
+        switch (kind, double) {
+        case (.select, false):  control = .select
+        case (.select, true):   control = nil          // 双击 ★ 吞掉，避免误触
+        case (.forward, false): control = .knobNext
+        case (.forward, true):  control = .home
+        case (.backward, false): control = .knobPrevious
+        case (.backward, true):  control = .back
+        }
+        guard let control else { return }
+        onControl?(control)
+    }
+
+    // MARK: - 音频会话通知
+
+    private func startObservers() {
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            Task { @MainActor [weak self] in self?.reclaimIfPossible() }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.player = nil; self?.reclaimIfPossible() }
+        })
+    }
+
+    private func stopObservers() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+    }
+
+    // MARK: - 静音循环
+
+    /// 1 秒 8kHz 单声道 16-bit 静音 WAV。
+    private static let silentWAV: Data = {
+        let rate: UInt32 = 8_000, samples = rate
+        let dataBytes = samples * 2
+        var wav = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
+        wav.append(contentsOf: Array("RIFF".utf8)); u32(36 + dataBytes); wav.append(contentsOf: Array("WAVE".utf8))
+        wav.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
+        wav.append(contentsOf: Array("data".utf8)); u32(dataBytes)
+        wav.append(Data(count: Int(dataBytes)))
+        return wav
+    }()
+
+    deinit {
+        Self.setNeedsExclusiveAudio(false)
+    }
+}

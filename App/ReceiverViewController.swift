@@ -314,6 +314,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private lazy var pictureInPicture = CarPlayPictureInPicture(surface: videoSurface)
     private let keepAlive = BackgroundKeepAlive()
     private let keepAliveSwitch = UISwitch()
+    private let handlebarSwitch = UISwitch()
     private let headUnitOutput = ChoiceMenu(items: HeadUnitOutput.menuOrder.map(\.title))
     private enum HeadUnitOutput: Int {
         // Persisted in headUnitOutputV2. Append new modes after existing values.
@@ -908,6 +909,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
         }
         keepAlive.onLog = { [weak self] in self?.log($0) }
+        HandlebarCapture.shared.onLog = { [weak self] in self?.log($0) }
+        HandlebarCapture.shared.onControl = { [weak self] control in
+            guard let self else { return }
+            self.log(CWL("手把按键 → {1}", [control.title]))
+            self.receiver.press(control)
+        }
         pictureInPicture.onRestore = { [weak self] in
             self?.hideFullscreen()
         }
@@ -1036,6 +1043,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         defaults.set(autoRestartSwitch.isOn, forKey: "autoRestart")
         defaults.set(showTouchesSwitch.isOn, forKey: "showTouches")
         defaults.set(carButtonSwitch.isOn, forKey: "carButton")
+        defaults.set(handlebarSwitch.isOn, forKey: "handlebarCapture")
     }
     private var selectedPerformance: BrowserPerformance { BrowserPerformance.allCases[max(0, performanceControl.selectedSegmentIndex)] }
     private var followsCarScreen: Bool { sizeModeControl.selectedSegmentIndex == 0 }
@@ -1155,6 +1163,25 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         UserDefaults.standard.set(keepAliveSwitch.isOn, forKey: "backgroundKeepAlive")
         if !keepAliveSwitch.isOn { keepAlive.stop() }
         else if running, UIApplication.shared.applicationState == .active { keepAlive.start() }
+    }
+    @objc private func handlebarSettingChanged() {
+        UserDefaults.standard.set(handlebarSwitch.isOn, forKey: "handlebarCapture")
+        if handlebarSwitch.isOn {
+            guard running else { return }
+            startHandlebarCapture()
+        } else {
+            HandlebarCapture.shared.disable()
+        }
+    }
+    /// 手把捕获需要独占音频焦点；开启时若后台保活正在运行，先让它让出会话。
+    private func startHandlebarCapture() {
+        guard handlebarSwitch.isOn, running else { return }
+        do {
+            try HandlebarCapture.shared.enable()
+            log(CWL("手把按键将控制投屏界面；iPhone 上其它音乐会被暂停"))
+        } catch {
+            log(CWL("手把按键捕获失败：{1}", [error.localizedDescription]))
+        }
     }
     @objc private func appearanceChanged() {
         UserDefaults.standard.set(appearanceControl.selectedSegmentIndex, forKey: "carPlayAppearance")
@@ -1782,6 +1809,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             guard saveSettings(config) else { return }
             if keepAliveSwitch.isOn { keepAlive.start() }
+            startHandlebarCapture()
             view.endEditing(true); running = true; modeControl.isEnabled = false; setEditing(false)
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
             antBMS.setReceiving(true)
@@ -1818,6 +1846,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             // Activate while foregrounded, before the virtual CarPlay route is selected.
             // Waiting until willResignActive can fail to acquire an audio session on CarAudio.
             if keepAliveSwitch.isOn { keepAlive.start() }
+            startHandlebarCapture()
             view.endEditing(true)
             running = true; modeControl.isEnabled = false; setEditing(false)
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
@@ -1857,6 +1886,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard saveSettings(config) else { return }
         sessionHasVehicleButton = CarPlayInfo.vehicleButtonSize(in: config) != nil
         if keepAliveSwitch.isOn { keepAlive.start() }
+        startHandlebarCapture()
         view.endEditing(true)
         running = true; modeControl.isEnabled = false; setEditing(false)
         antBMS.recordingVehicleName = headUnitOutput.selectedTitle
@@ -2000,6 +2030,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func stop(keepVehicleNavigation: Bool = false) {
+        HandlebarCapture.shared.disable()
         if !keepVehicleNavigation { stopVehicleProjection() }
         instrumentAutoStartGeneration = UUID()
         instrumentAutoStartSuppressed = instrumentAutoStartEndpoint()?.key
@@ -2196,6 +2227,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard running else { return }
         // Normally already running; retry if foreground activation failed.
         if keepAliveSwitch.isOn { keepAlive.start() }
+        startHandlebarCapture()
         if pausesLocalPreviewWhenInactive {
             receiver.setLocalVideoEnabled(false)
             skippedLocalVideo = true
@@ -2428,9 +2460,11 @@ extension ReceiverViewController {
         autoRestartSwitch.isOn = defaults.object(forKey: "autoRestart") as? Bool ?? false
         showTouchesSwitch.isOn = defaults.bool(forKey: "showTouches")
         carButtonSwitch.isOn = defaults.object(forKey: "carButton") as? Bool ?? true
+        handlebarSwitch.isOn = defaults.bool(forKey: "handlebarCapture")
         let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, frameRateControl, codecControl, iconSizeControl,
                                             performanceControl, autoRestartSwitch, showTouchesSwitch, carButtonSwitch]
         displayControls.forEach { $0.addTarget(self, action: #selector(displaySettingChanged), for: .valueChanged) }
+        handlebarSwitch.addTarget(self, action: #selector(handlebarSettingChanged), for: .valueChanged)
         appearanceControl.selectedSegmentIndex = defaults.integer(forKey: "carPlayAppearance")
         appearanceControl.addTarget(self, action: #selector(appearanceChanged), for: .valueChanged)
         passwordField.isSecureTextEntry = true
@@ -3022,8 +3056,9 @@ extension ReceiverViewController {
                 SettingsSection("电池", [
                     .page("电池与 BMS", icon: ("battery.100", .systemGreen)) { [unowned self] in self.antBMS.settingsPage() }
                 ]),
-                SettingsSection(CWL("后台与画中画"), footer: CWL("锁屏前，请在 iPhone「设置 › 通用 › CarPlay › CarWithin」中打开「锁定时允许 CarPlay」。后台运行会增加耗电。画中画仅显示实时画面。离开 App 时自动开启需打开 iPhone「设置 › 通用 › 画中画」中的自动选项。"), [
+                SettingsSection(CWL("后台与手把按键"), footer: CWL("手把按键：开启后用摩托车手把的 ◀ / ▶ 移动 CarPlay 光标、★ 确认；双击 ◀ / ▶ 返回 / 主页。此功能会占用 iPhone 的音频焦点，其它音乐 App 会被暂停。长按确认键切换仪表盘 / 投屏由仪表固件处理，不受影响。锁屏前，请在 iPhone「设置 › 通用 › CarPlay › CarWithin」中打开「锁定时允许 CarPlay」。"), [
                     .control(CWL("锁屏与后台继续运行"), icon: ("lock.fill", .systemPurple), keepAliveSwitch),
+                    .control(CWL("手把按键控制投屏（实验）"), icon: ("gamecontroller.fill", .systemOrange), handlebarSwitch),
                     .control(CWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
                 SettingsSection(CWL("支持"), [
