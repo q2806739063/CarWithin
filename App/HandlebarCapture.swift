@@ -79,7 +79,9 @@ final class HandlebarCapture {
             throw error
         }
         startVolumeObservation()
+        let routes = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
         onLog?(CWL("手把按键捕获已开启（SELECT 移动，ENTER 确认）"))
+        onLog?(CWL("诊断：当前音频路由 {1}（蓝牙 A2DP 才能收到手把媒体键）", [routes]))
     }
 
     func disable() {
@@ -155,25 +157,30 @@ final class HandlebarCapture {
 
     private func registerCommands() {
         let center = MPRemoteCommandCenter.shared()
-        func add(_ command: MPRemoteCommand, _ kind: Kind, _ label: String) {
-            command.isEnabled = true
+        func add(_ command: MPRemoteCommand, _ kind: Kind, _ label: String, enabled: Bool = true) {
+            command.isEnabled = enabled
             let target = command.addTarget { _ in
                 Self.handle(kind, label: label)
                 return .success
             }
             commandTargets.append((command, target))
         }
+        // 传输键
         add(center.playCommand, .select, "play")
         add(center.pauseCommand, .select, "pause")
         add(center.togglePlayPauseCommand, .select, "togglePlayPause")
+        add(center.stopCommand, .select, "stop")
         add(center.nextTrackCommand, .forward, "nextTrack")
-        add(center.skipForwardCommand, .forward, "skipForward")
         add(center.previousTrackCommand, .backward, "previousTrack")
+        add(center.skipForwardCommand, .forward, "skipForward")
         add(center.skipBackwardCommand, .backward, "skipBackward")
+        // 其它可能被仪表当作按键发出的命令——全部监听并记录，仅诊断
+        add(center.seekForwardCommand, .forward, "seekForward")
+        add(center.seekBackwardCommand, .backward, "seekBackward")
+        add(center.likeCommand, .select, "like")
+        add(center.dislikeCommand, .select, "dislike")
+        add(center.bookmarkCommand, .select, "bookmark")
         center.changePlaybackPositionCommand.isEnabled = false
-        center.stopCommand.isEnabled = false
-        center.seekForwardCommand.isEnabled = false
-        center.seekBackwardCommand.isEnabled = false
     }
 
     private func unregisterCommands() {
@@ -220,6 +227,13 @@ final class HandlebarCapture {
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.player = nil; self?.reclaimIfPossible() }
+        })
+        // 诊断：音频路由变化决定 AVRCP 媒体键是否会投递给本 App
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] note in
+            let outputs = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+            Task { @MainActor [weak self] in
+                self?.onLog?(CWL("诊断：音频路由变化 → {1}", [outputs]))
+            }
         })
     }
 
