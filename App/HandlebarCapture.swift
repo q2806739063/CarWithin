@@ -249,7 +249,7 @@ final class HandlebarCapture {
         let delta = volume - old
         guard abs(delta) >= Self.volumeStep / 2 else { return }
         let steps = max(1, Int((abs(delta) / Self.volumeStep).rounded()))
-        onLog?(CWL("收到手把 SELECT（音量{1}，{2} 档）", [delta > 0 ? "+" : "-", steps]))
+        onLog?(CWL("收到手把 SELECT（音量{1}，{2} 档）", [delta > 0 ? CWL("增大") : CWL("减小"), String(describing: steps)]))
         for _ in 0..<min(steps, 4) {
             onControl?(.knobNext)
         }
