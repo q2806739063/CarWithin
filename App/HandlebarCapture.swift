@@ -45,12 +45,18 @@ final class HandlebarCapture {
         case select, forward, backward
     }
 
-    private static let doubleTapWindow: TimeInterval = 0.35
+    private static let doubleTapWindow: TimeInterval = 0.6
 
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var observers: [NSObjectProtocol] = []
+    private var volumeObservation: NSKeyValueObservation?
     private var player: AVAudioPlayer?
     private var lastPress: (kind: Kind, at: TimeInterval)?
+    private var lastVolume: Float?
+
+    /// 音量键（AVRCP absolute volume）不会作为媒体命令投递，只能靠 outputVolume
+    /// 变化观察。钱江手把的 SELECT 键走这条路。
+    private static let volumeStep: Float = 0.0625
 
     private(set) var isEnabled = false
     private(set) var isClaimed = false
@@ -72,7 +78,8 @@ final class HandlebarCapture {
             disable()
             throw error
         }
-        onLog?(CWL("手把按键捕获已开启（◀ ▶ 移动，★ 确认）"))
+        startVolumeObservation()
+        onLog?(CWL("手把按键捕获已开启（SELECT 移动，ENTER 确认）"))
     }
 
     func disable() {
@@ -81,6 +88,8 @@ final class HandlebarCapture {
         Self.setNeedsExclusiveAudio(false)
         unregisterCommands()
         stopObservers()
+        volumeObservation?.invalidate(); volumeObservation = nil
+        lastVolume = nil
         player?.stop(); player = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         if isClaimed {
@@ -188,12 +197,12 @@ final class HandlebarCapture {
 
         let control: CarPlayControl?
         switch (kind, double) {
-        case (.select, false):  control = .knobNext     // ★ 单击：主屏上移动光标（可见反馈）
-        case (.select, true):   control = .select       // ★ 双击：确认
-        case (.forward, false): control = .knobNext
-        case (.forward, true):  control = .home
+        case (.select, false):  control = .select       // ENTER（play）= 确认
+        case (.select, true):   control = nil
+        case (.forward, false): control = .knobNext     // SELECT / 下一曲 = 光标下移一格
+        case (.forward, true):  control = nil
         case (.backward, false): control = .knobPrevious
-        case (.backward, true):  control = .back
+        case (.backward, true):  control = nil
         }
         guard let control else { return }
         onControl?(control)
@@ -217,6 +226,33 @@ final class HandlebarCapture {
     private func stopObservers() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+    }
+
+    // MARK: - SELECT 键（AVRCP 音量）
+
+    private func startVolumeObservation() {
+        let session = AVAudioSession.sharedInstance()
+        lastVolume = session.outputVolume
+        volumeObservation = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
+            guard let volume = change.newValue else { return }
+            Task { @MainActor in self?.volumeChanged(volume) }
+        }
+    }
+
+    /// 钱江手把的 SELECT 键是 AVRCP 绝对音量键：按一下音量 ±1 档（1/16）。
+    /// 每次变化视为一次"移动到下一项"——CarPlay 旋钮会按行遍历（左→右、上→下），
+    /// 到页尾自动翻到下一页，最后一页末尾回绕到第一项。
+    /// 音量不回写（无私有 API），所以按 SELECT 会真的改变系统音量——这是 observable 的代价。
+    private func volumeChanged(_ volume: Float) {
+        guard isEnabled, let old = lastVolume else { lastVolume = volume; return }
+        lastVolume = volume
+        let delta = volume - old
+        guard abs(delta) >= Self.volumeStep / 2 else { return }
+        let steps = max(1, Int((abs(delta) / Self.volumeStep).rounded()))
+        onLog?(CWL("收到手把 SELECT（音量{1}，{2} 档）", [delta > 0 ? "+" : "-", steps]))
+        for _ in 0..<min(steps, 4) {
+            onControl?(.knobNext)
+        }
     }
 
     // MARK: - 静音循环
