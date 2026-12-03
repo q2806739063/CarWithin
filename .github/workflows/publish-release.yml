@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release 标签（需已存在）'
+        description: '新 Release 标签（不存在则创建；已存在会报错，不会覆盖旧版本）'
         required: true
-        default: v1.0-qj-hong150
+        default: v1.1-handlebar
       publish:
-        description: '是否真正上传并更新 Release'
+        description: '是否真正创建并发布 Release'
         type: boolean
         required: false
         default: true
@@ -82,11 +82,13 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -e
-          # 替换同名旧附件
-          gh release upload "$TAG" CarWithin-QJ-Hong150.ipa --clobber
-          # 更新标题与说明
-          gh release edit "$TAG" \
-            --title "CarWithin 鸿150 定制版（双通道心跳）" \
+          # 只创建新 Release，绝不覆盖旧版本；标签已存在时直接失败。
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — refusing to overwrite. Pick a new tag."
+            exit 1
+          fi
+          gh release create "$TAG" CarWithin-QJ-Hong150.ipa \
+            --title "CarWithin 鸿150 定制版（手把按键控制 · v1.1）" \
             --notes-file RELEASE-NOTES.md
           echo "--- release assets ---"
           gh release view "$TAG" --json tagName,name,assets --jq '{tag: .tagName, name: .name, assets: [.assets[] | {name: .name, size: .size}]}'
