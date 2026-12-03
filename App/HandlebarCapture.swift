@@ -146,21 +146,21 @@ final class HandlebarCapture {
 
     private func registerCommands() {
         let center = MPRemoteCommandCenter.shared()
-        func add(_ command: MPRemoteCommand, _ kind: Kind) {
+        func add(_ command: MPRemoteCommand, _ kind: Kind, _ label: String) {
             command.isEnabled = true
             let target = command.addTarget { _ in
-                Self.handle(kind)
+                Self.handle(kind, label: label)
                 return .success
             }
             commandTargets.append((command, target))
         }
-        add(center.playCommand, .select)
-        add(center.pauseCommand, .select)
-        add(center.togglePlayPauseCommand, .select)
-        add(center.nextTrackCommand, .forward)
-        add(center.skipForwardCommand, .forward)
-        add(center.previousTrackCommand, .backward)
-        add(center.skipBackwardCommand, .backward)
+        add(center.playCommand, .select, "play")
+        add(center.pauseCommand, .select, "pause")
+        add(center.togglePlayPauseCommand, .select, "togglePlayPause")
+        add(center.nextTrackCommand, .forward, "nextTrack")
+        add(center.skipForwardCommand, .forward, "skipForward")
+        add(center.previousTrackCommand, .backward, "previousTrack")
+        add(center.skipBackwardCommand, .backward, "skipBackward")
         center.changePlaybackPositionCommand.isEnabled = false
         center.stopCommand.isEnabled = false
         center.seekForwardCommand.isEnabled = false
@@ -175,20 +175,21 @@ final class HandlebarCapture {
         commandTargets.removeAll()
     }
 
-    nonisolated private static func handle(_ kind: Kind) {
-        Task { @MainActor in shared.pressed(kind) }
+    nonisolated private static func handle(_ kind: Kind, label: String) {
+        Task { @MainActor in shared.pressed(kind, label: label) }
     }
 
-    private func pressed(_ kind: Kind) {
+    private func pressed(_ kind: Kind, label: String) {
         guard isEnabled else { return }
+        onLog?(CWL("收到手把原始按键：{1}", [label]))
         let now = ProcessInfo.processInfo.systemUptime
         let double = lastPress?.kind == kind && now - (lastPress?.at ?? 0) < Self.doubleTapWindow
         lastPress = (kind, now)
 
         let control: CarPlayControl?
         switch (kind, double) {
-        case (.select, false):  control = .select
-        case (.select, true):   control = nil          // 双击 ★ 吞掉，避免误触
+        case (.select, false):  control = .knobNext     // ★ 单击：主屏上移动光标（可见反馈）
+        case (.select, true):   control = .select       // ★ 双击：确认
         case (.forward, false): control = .knobNext
         case (.forward, true):  control = .home
         case (.backward, false): control = .knobPrevious
