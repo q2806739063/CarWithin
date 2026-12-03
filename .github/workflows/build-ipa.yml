@@ -44,12 +44,28 @@ jobs:
         run: python3 Tools/generate_project.py
 
       - name: Build unsigned arm64 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
+          set +e
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             -arch arm64 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            -derivedDataPath build/source
+            -derivedDataPath build/source > /tmp/ios-build.log 2>&1
+          status=$?
+          tail -200 /tmp/ios-build.log
+          if [ $status -ne 0 ]; then
+            grep -E "error:|fatal error:|** BUILD FAILED **|note:" /tmp/ios-build.log | head -40 > /tmp/ios-errors.txt || true
+            gh api "repos/$REPO/statuses/$GITHUB_SHA" \
+              --method POST \
+              --field state=failure \
+              --field context=ios-ipa \
+              --field description="$(head -c 130 /tmp/ios-errors.txt | tr '\n' ' ')" \
+              --silent || echo "could not publish status"
+          fi
+          exit $status
 
       - name: Package IPA
         run: |
