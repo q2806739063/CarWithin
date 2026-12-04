@@ -552,41 +552,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func updateProjectionActivity(_ phase: String) {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        guard #available(iOS 16.2, *),
-              let newPhase = ProjectionActivity.Phase(rawValue: phase),
-              projectionLastPhase != phase else { return }
-        let state = ProjectionActivity.ContentState(phase: newPhase)
-        if let activity = projectionActivity as? Activity<ProjectionActivity> {
-            projectionLastPhase = phase
-            projectionActivityTask?.cancel()
-            projectionActivityTask = Task {
-                guard !Task.isCancelled else { return }
-                await activity.update(ActivityContent(state: state, staleDate: nil))
-            }
-        } else if UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled {
-            let attributes = ProjectionActivity(output: headUnitOutput.selectedTitle, startedAt: .now)
-            do {
-                projectionActivity = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil))
-                projectionLastPhase = phase
-            } catch {
-                log("CarWithin Live Activity: " + error.localizedDescription)
-                projectionLastPhase = phase
-            }
-        }
-        #endif
+        // 实时活动 Widget 在侧载环境下会导致启动崩溃，已禁用（保留签名）。
+        _ = phase
     }
 
     private func endProjectionActivity() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        projectionLastPhase = nil
-        projectionActivityTask?.cancel()
-        projectionActivityTask = nil
-        if #available(iOS 16.2, *), let activity = projectionActivity as? Activity<ProjectionActivity> {
-            projectionActivity = nil
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
-        }
-        #endif
+        // 实时活动已禁用。
     }
 
     override func viewDidAppear(_ animated: Bool) {
