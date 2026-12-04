@@ -166,7 +166,8 @@ final class CfmotoOutput {
                                              identityProvider: identityProvider,
                                              discoversEasyConn: profile.discoversEasyConn,
                                              variant: profile.pxcVariant,
-                                             packageOverride: profile.packageOverride, log: onLog)
+                                             packageOverride: profile.packageOverride,
+                                             probeOptional: disconnectedSince != nil, log: onLog)
                     guard installConnection(conn) else { break }
                     do {
                         try conn.start()

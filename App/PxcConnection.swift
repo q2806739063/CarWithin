@@ -62,6 +62,9 @@ final class PxcConnection: @unchecked Sendable {
     private var probePort: UInt16 = Port.probe
     private var discoveryPackage: String?
     private let packageOverride: String?
+    /// 重连时仪表可能已离开二维码页、10930 探测端口关闭，但仍会主动回连 10922。
+    /// 此时探测失败不应中止连接，继续等待回连即可。
+    private let probeOptional: Bool
     private let discoversEasyConn: Bool
     private let variant: Variant
     private let phone: TailingPhoneInfo
@@ -100,7 +103,9 @@ final class PxcConnection: @unchecked Sendable {
          discoversEasyConn: Bool = false,
          variant: Variant = .standard,
          packageOverride: String? = nil,
+         probeOptional: Bool = false,
          log: @escaping (String) -> Void) {
+        self.probeOptional = probeOptional
         self.packageOverride = packageOverride
         self.discoversEasyConn = discoversEasyConn
         self.variant = variant
@@ -221,7 +226,14 @@ final class PxcConnection: @unchecked Sendable {
             deadline = Date().addingTimeInterval(20)
             try wakeNS150LA(until: deadline)
         } else {
-            try probe()
+            do {
+                try probe()
+            } catch {
+                if !probeOptional { throw error }
+                // 重连场景：仪表可能已不在二维码页导致 10930 不响应，但它仍会主动回连。
+                // 监听器已就绪，继续等待回连，不因探测失败而中止。
+                log("\(dashboard) 探测未响应（重连中），继续等待仪表回连 \(Port.control)/\(Port.media)/\(Port.video)")
+            }
             deadline = Date().addingTimeInterval(20)
         }
         condition.lock()
