@@ -9,25 +9,26 @@ android {
         version = release(37)
     }
 
-
     defaultConfig {
         applicationId = "com.xmz28.carwithin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 11
+        versionName = "1.1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            optimization {
-                enable = false
-            }
-            // Debug key keeps the APK installable; no publisher keystore configured.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+    }
+    packaging {
+        // DL telemetry uses Bouncy Castle secp256k1 ECDH, not the Picnic signature implementation.
+        resources.excludes += "org/bouncycastle/pqc/crypto/picnic/*.bin.properties"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -50,7 +51,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303") // Use real JSON parsing in JVM protocol tests.
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
