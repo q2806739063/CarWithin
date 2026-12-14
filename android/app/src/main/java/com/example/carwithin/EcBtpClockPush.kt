@@ -151,7 +151,7 @@ internal class EcBtpClockPush(private val context: Context, private val log: (St
                 if (status != BluetoothGatt.GATT_SUCCESS) say("写入失败 status=$status")
             }
         }
-        runCatching { device.connectGatt(context, false, cb) }?.let { gatts.add(it) }
+        runCatching { device.connectGatt(context, false, cb) }.getOrNull()?.let { gatts.add(it) }
     }
 
     private fun buildFrame(cmd: Byte, payload: ByteArray): ByteArray {
