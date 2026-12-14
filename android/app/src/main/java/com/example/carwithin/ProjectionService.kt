@@ -274,6 +274,7 @@ class ProjectionService : Service() {
         private set
     internal val thinkerRideScanner by lazy { ThinkerRideBle.Scanner(this) }
     internal val easyConnBleScanner by lazy { EasyConnBleLink.Scanner(this) }
+    private val ecBtpClockPush by lazy { EcBtpClockPush(this) { record(it) } }
     private var easyConnBleLink: EasyConnBleLink? = null
     private var route: P2pController.Route? = null
     private var apRoute = false
@@ -808,6 +809,8 @@ class ProjectionService : Service() {
         if ((!testPattern && source == null) || output != null) return
         val settings = state.value
         val model = settings.model
+        // 钱江鸿150：投屏启动时主动向仪表 BLE 推送时间（熄火断电后持久化的唯一通道）。
+        if (model == InstrumentModel.QJ_HONG150) ecBtpClockPush.start()
         val preset = model.profile ?: return
         val thinkerRideBle = if (model.usesThinkerRide) {
             val device = settings.thinkerRideDevice

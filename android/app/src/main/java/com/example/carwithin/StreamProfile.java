@@ -58,6 +58,8 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     public static StreamProfile easyConn(int width,int height,int fps,int bitrate) {
         return new StreamProfile(width,height,fps,bitrate,0,Scale.FIT,Codec.H264,80,Transport.EASYCONN_TCP);
     }
+    /** 钱江鸿150 7 寸：800x480 EasyConn/PXC over TCP。 */
+    public static StreamProfile qjHong150(){return new StreamProfile(800,480,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.EASYCONN_TCP);}
     public static StreamProfile easyConn(int width,int height,int fps,int bitrate,Transport variant) {
         return new StreamProfile(width,height,fps,bitrate,0,Scale.FIT,Codec.H264,80,variant);
     }

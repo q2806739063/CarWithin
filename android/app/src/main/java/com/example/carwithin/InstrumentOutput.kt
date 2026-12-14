@@ -63,6 +63,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     ZONTES_150D("升仕 150D（实验）", StreamProfile.easyConn(800, 384, 30, 3500000, StreamProfile.Transport.ZONTES_150D_TCP)),
     HAOJUE_UFR150_VVL("豪爵 UFR150 VVL（实验）", StreamProfile.easyConn(800, 384, 30, 4194304, StreamProfile.Transport.UFR150VVL_TCP)),
     QJ_SAI_600_RS("钱江 26 款赛 600RS 竞技版（实验）", StreamProfile.easyConn(800, 480, 25, 3500000, StreamProfile.Transport.QJ600RS_TCP)),
+    QJ_HONG150("钱江鸿150 7 寸（实验）", StreamProfile.qjHong150()),
     KOVE_800X_TRAVEL_2023("凯越 800X 23 款旅行版（实验）", StreamProfile.easyConn(448, 832, 25, 3500000, StreamProfile.Transport.KOVE800X_TRAVEL23_TCP)),
     ZONGSHEN_RT250("赛科龙 RT250 6.75 寸（实验）", StreamProfile(1024,528,24,4194304,0,
         StreamProfile.Scale.STRETCH, StreamProfile.Codec.H264,80,StreamProfile.Transport.RT150E_TCP)),
@@ -115,6 +116,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C, ZONTES_150D, ZONTES_368E, ZONTES_368G, ZONTES_703RR, QJ_SRT550, KOVE_450RR_HP, KOVE_450RR_MAN_ISLAND_1, KOVE_450R_2024 -> false
         ZXMOTO_820R -> name?.matches(Regex("(?i)(?:iteAP|ZXMOTO-[A-Za-z0-9-]+)")) == true
         HAOJUE_UFR150_VVL, QJ_SAI_600_RS, KOVE_800X_TRAVEL_2023 -> false
+        QJ_HONG150 -> name?.matches(Regex("(?i)QJ-[A-Z0-9]{4,12}")) == true
         BROWSER, WUYANG_NWT150_PRO_2025 -> false
         else -> DeviceCatalog.ninebotCandidate(name)
     }
